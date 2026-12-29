@@ -30,8 +30,8 @@ fun canEmbedPicker(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPS
 
 /**
  * Android の写真選択画面。Google フォトとつながっていれば、本体から消した写真も並ぶ。
- * 本来は何枚も選ぶための画面なので、別の写真が選ばれたら前の印を外し、最後に選んだ 1 枚だけに印を残す。
- * 選べる枚数を 1 枚にすると、2 枚目のタップが断られて選び直せない。
+ * 印は、最後に選んだ 1 枚だけに残す。選べる枚数を 1 枚にすると、新しい版では別の写真のタップで印が入れ替わるが、
+ * 古い版ではタップが断られる。古い版では枚数を限らず、別の写真が選ばれたら前の印をアプリから外す。
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 15)
@@ -96,19 +96,20 @@ private fun PickerSession(model: PhoneViewModel, onError: (Throwable) -> Unit) {
             .setMimeTypes(listOf("image/*"))
             .setThemeNightMode(Configuration.UI_MODE_NIGHT_YES)
             .setAccentColor(0xFFFFC857)
-            .apply { if (canHideSelectionBar()) hideSelectionBar() }
+            .apply { if (canSelectSingle()) selectSingle() }
             .build()
     }
     EmbeddedPhotoPicker(state, Modifier.fillMaxSize(), embeddedPhotoPickerFeatureInfo = info)
 }
 
 @ChecksSdkIntAtLeast(api = 23, extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-private fun canHideSelectionBar(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+private fun canSelectSingle(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
     SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 23
 
-/** 印が付いている間に出る「Done」の帯を出さない。これより古いと、帯を消す方法はない。 */
+/** 1 枚だけ選べるようにして、印が付いている間に出る「Done」の帯を出さない。古い版には、帯を消す方法がない。 */
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 23)
-private fun EmbeddedPhotoPickerFeatureInfo.Builder.hideSelectionBar() {
+private fun EmbeddedPhotoPickerFeatureInfo.Builder.selectSingle() {
+    setMaxSelectionLimit(1)
     setEmbeddedUiCustomizationParams(
         EmbeddedPhotoPickerUiCustomizationParams.Builder().setSelectionBarVisibleInExpandedMode(false).build(),
     )
