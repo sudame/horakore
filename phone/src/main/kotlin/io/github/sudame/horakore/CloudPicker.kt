@@ -92,6 +92,8 @@ private fun PickerSession(model: PhoneViewModel, onError: (Throwable) -> Unit) {
     val info = remember {
         EmbeddedPhotoPickerFeatureInfo.Builder()
             .setMimeTypes(listOf("image/*"))
+            // 複数選べるように見せない。印はすぐ外すので、次の写真もタップできる。
+            .setMaxSelectionLimit(1)
             .setThemeNightMode(Configuration.UI_MODE_NIGHT_YES)
             .setAccentColor(0xFFFFC857)
             .apply { if (canHideSelectionBar()) hideSelectionBar() }
