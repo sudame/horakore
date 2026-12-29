@@ -62,7 +62,12 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** 送信中にタップされた、次に送る写真(最後の 1 枚だけ)。 */
-    private var queued: Uri? = null
+    var queued by mutableStateOf<Uri?>(null)
+        private set
+
+    /** Android の写真選択画面を開けなかったか。次にアプリを起動するまで、本体の一覧で代わりをする。 */
+    var pickerFailed by mutableStateOf(false)
+        private set
 
     /** 送信や消去をまたいだ古い返事で、表示を巻き戻さないための番号。 */
     private var version = 0
@@ -71,6 +76,10 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     var lastSeen: Long?
         get() = saved.getLong("lastSeen", 0).takeIf { it != 0L }
         set(value) = saved.edit { putLong("lastSeen", value ?: 0) }
+
+    fun pickerUnavailable() {
+        pickerFailed = true
+    }
 
     fun rename(value: String) {
         name = value.trim()

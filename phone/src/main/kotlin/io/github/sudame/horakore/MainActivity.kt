@@ -17,6 +17,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.viewModels
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -139,11 +140,11 @@ private fun App(model: PhoneViewModel) {
         }
     }
 
-    LaunchedEffect(lifecycle, asked) {
+    LaunchedEffect(lifecycle, asked, model.pickerFailed) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // 設定画面で許可を変えたり、写真を撮ったりして戻ってきたときのために、毎回読み直す。
             access = access(context)
-            launch { if (access != Access.None) model.loadGallery() }
+            launch { if (access != Access.None && !usesPicker(model)) model.loadGallery() }
             model.watch()
         }
     }
@@ -154,32 +155,48 @@ private fun App(model: PhoneViewModel) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (model.connection == Connection.NotPaired) PairingHelp()
-            if (access == Access.None) {
-                PermissionHelp { askPermission.launch(PERMISSIONS) }
+            // API レベルの確認は usesPicker にも入っているが、Lint には伝わらないので重ねて書く。
+            if (Build.VERSION.SDK_INT >= 34 && usesPicker(model)) {
+                CloudPicker(model)
                 return@Column
             }
-            if (access == Access.Partial) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.partial),
-                        Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    TextButton({ askPermission.launch(PERMISSIONS) }) { Text(stringResource(R.string.partial_button)) }
-                }
+            LocalPhotos(model, access) { askPermission.launch(PERMISSIONS) }
+        }
+    }
+}
+
+@ChecksSdkIntAtLeast(api = 15, extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private fun usesPicker(model: PhoneViewModel) = canEmbedPicker() && !model.pickerFailed
+
+/** スマホ本体にある写真の一覧。[CloudPicker] が使えないスマホで出す。 */
+@Composable
+private fun LocalPhotos(model: PhoneViewModel, access: Access, onAsk: () -> Unit) {
+    if (access == Access.None) {
+        PermissionHelp(onAsk)
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (access == Access.Partial) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.partial),
+                    Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onAsk) { Text(stringResource(R.string.partial_button)) }
             }
-            val gallery = model.gallery
-            if (gallery == null || gallery.entries.isEmpty()) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    Text(stringResource(if (gallery == null) R.string.loading else R.string.no_photos))
-                }
-            } else {
-                GalleryGrid(model, gallery)
+        }
+        val gallery = model.gallery
+        if (gallery == null || gallery.entries.isEmpty()) {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Text(stringResource(if (gallery == null) R.string.loading else R.string.no_photos))
             }
+        } else {
+            GalleryGrid(model, gallery)
         }
     }
 }
@@ -242,10 +259,12 @@ private fun BottomBar(model: PhoneViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                    Modifier.weight(1f),
-                ) { Text(stringResource(R.string.pick), maxLines = 1) }
+                if (!usesPicker(model)) {
+                    OutlinedButton(
+                        { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                        Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.pick), maxLines = 1) }
+                }
                 if (model.live != null) {
                     Button(model::clear, Modifier.weight(1f)) { Text(stringResource(R.string.clear), maxLines = 1) }
                 }
