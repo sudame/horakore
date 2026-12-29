@@ -89,7 +89,8 @@ PR を作るか更新すると、GitHub Actions がテスト(`test`)、Lint(`lin
 
 失敗したときは、実行ページの Artifacts からレポートを取れます。配布の自動化(CD)はしていません。
 
-## 写真のクレジット
+<details>
+<summary>図に使った写真のクレジット</summary>
 
 この README の図には、次の方々が CC0 で公開している写真を、切り抜くなどして使っています。ありがとうございます。
 
@@ -110,3 +111,5 @@ PR を作るか更新すると、GitHub Actions がテスト(`test`)、Lint(`lin
 - Rachel Michetti: [コーヒー](https://github.com/scikit-image/scikit-image/blob/v0.22.0/skimage/data/coffee.png)(scikit-image のサンプル画像)
 
 コーヒー以外は [iNaturalist](https://www.inaturalist.org/) に投稿された写真です。ライセンスと名前は [iNaturalist Open Data](https://github.com/inaturalist/inaturalist-open-data) で確かめました。
+
+</details>
