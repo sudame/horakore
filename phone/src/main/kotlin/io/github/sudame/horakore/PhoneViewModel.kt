@@ -2,6 +2,7 @@ package io.github.sudame.horakore
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -9,6 +10,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Size
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -71,6 +73,26 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     /** TV に映っている、このスマホの動画の様子。 */
     var playback by mutableStateOf<Playback?>(null)
         private set
+
+    /** TV に映っている、このスマホの写真の番号。拡大を知らない古い TV アプリでは、写真が映っていても null。 */
+    private var photo by mutableStateOf<Int?>(null)
+    val canZoom get() = photo != null && live != null
+
+    /** 拡大の様子。拡大の画面を開いていなければ null。 */
+    var zoom by mutableStateOf<Zoom?>(null)
+        private set
+
+    /** 拡大の画面に出す写真。読み込み中は null。 */
+    var preview by mutableStateOf<Bitmap?>(null)
+        private set
+    private var previewJob: Job? = null
+
+    /** 細かい画像を送り終えた写真の番号。 */
+    private var refined: Int? = null
+
+    /** 次に TV に知らせる写真の番号と拡大。古いものは送らず、最後のものだけを送る。 */
+    private var wantedZoom: Pair<Int, Zoom>? = null
+    private var telling = false
 
     /** TV に配っている動画。 */
     private var stream: VideoStream? = null
@@ -213,6 +235,9 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     private fun apply(status: Status) {
         connection = Connection.Connected(status.people)
         playback = status.video
+        // 別の写真に替わったり、消えたりしたら、TV の拡大も終わっている。
+        if (photo != status.photo) leaveZoom()
+        photo = status.photo
         if (!status.mine) {
             live = null
             closeVideo()
@@ -281,7 +306,7 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         val jpeg = coroutineScope {
             // なぞって何枚も選ばれたときに、途中の写真を映さない。読み込みと並行して待つので、ほとんど遅れない。
             launch { delay(SETTLE_MILLIS) }
-            prepare(uri)
+            open(uri, ::decodeForScreen)?.let { withContext(Dispatchers.Default) { it.toJpeg() } }
         }
         startUpload()
         if (jpeg == null) return R.string.error_unreadable
@@ -452,6 +477,77 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 拡大の画面を開く。画面用の画像を広げると粗いので、細かい画像を TV に送り足す。 */
+    fun openZoom() {
+        val uri = live ?: return
+        val number = photo ?: return
+        val tv = tv ?: return
+        val token = token ?: return
+        notice = null
+        zoom = Zoom.Whole
+        previewJob = viewModelScope.launch {
+            val bitmap = open(uri, ::decodeDetail)
+            if (bitmap == null) {
+                leaveZoom()
+                notice = R.string.error_unreadable
+                return@launch
+            }
+            preview = bitmap
+            if (refined == number) return@launch
+            try {
+                val jpeg = withContext(Dispatchers.Default) { bitmap.toJpeg() }
+                withContext(Dispatchers.IO) { client.refine(tv, token, name, number, jpeg) }
+                refined = number
+            } catch (e: IOException) {
+                // 粗いままでも拡大はできる。次に開いたときに送り直す。
+                Log.w(TAG, "細かい画像を送れない", e)
+            }
+        }
+    }
+
+    fun moveZoom(pinch: Pinch, photo: Size, frame: Size) {
+        val now = zoom ?: return
+        showZoom(now.move(pinch, photo.width to photo.height, frame.width to frame.height))
+    }
+
+    fun resetZoom() = showZoom(Zoom.Whole)
+
+    /** 拡大の画面を閉じて、TV を全体の表示に戻す。 */
+    fun closeZoom() {
+        if (zoom != Zoom.Whole) resetZoom()
+        leaveZoom()
+    }
+
+    private fun leaveZoom() {
+        previewJob?.cancel()
+        zoom = null
+        preview = null
+    }
+
+    private fun showZoom(next: Zoom) {
+        val number = photo ?: return
+        zoom = next
+        wantedZoom = number to next
+        if (telling) return
+        telling = true
+        viewModelScope.launch {
+            while (true) {
+                val (target, view) = wantedZoom ?: break
+                wantedZoom = null
+                val tv = tv ?: break
+                val token = token ?: break
+                val started = version
+                try {
+                    val status = withContext(Dispatchers.IO) { client.zoom(tv, token, name, target, view) }
+                    if (started == version) apply(status)
+                } catch (e: IOException) {
+                    if (started == version) disconnected(e)
+                }
+            }
+            telling = false
+        }
+    }
+
     fun play() = control("play")
 
     fun pause() = control("pause")
@@ -498,8 +594,8 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 写真を読んで、TV に送る JPEG にする。読めなければ null。 */
-    private suspend fun prepare(uri: Uri): ByteArray? {
+    /** 写真を読んで [decode] で開く。読めなければ null。 */
+    private suspend fun open(uri: Uri, decode: (ByteArray) -> Bitmap): Bitmap? {
         val image = withContext(Dispatchers.IO) {
             try {
                 getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -511,7 +607,7 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         }
         return withContext(Dispatchers.Default) {
             try {
-                image?.let(::toJpeg)
+                image?.let(decode)
             } catch (_: IOException) {
                 null
             }
