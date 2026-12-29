@@ -30,8 +30,8 @@ fun canEmbedPicker(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPS
 
 /**
  * Android の写真選択画面。Google フォトとつながっていれば、本体から消した写真も並ぶ。
- * 本来は何枚も選ぶための画面で、印が付いている間は「Done」の帯が出る。タップしただけで TV に送るので、
- * 写真を読み終えたらすぐ印を外し、帯を閉じる。
+ * 本来は何枚も選ぶための画面なので、別の写真が選ばれたら前の印を外し、最後に選んだ 1 枚だけに印を残す。
+ * 選べる枚数を 1 枚にすると、2 枚目のタップが断られて選び直せない。
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 15)
@@ -65,24 +65,26 @@ private const val MAX_ATTEMPTS = 3
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 15)
 @Composable
 private fun PickerSession(model: PhoneViewModel, onError: (Throwable) -> Unit) {
-    // 外した印は state.selectedMedia に残り続ける。同じ写真をまたタップしたときにも印を外すための番号。
+    // 外した印が state.selectedMedia に残っていても、同じ写真がまた選ばれたことに気づくための番号。
     var taps by remember { mutableIntStateOf(0) }
     val state = rememberEmbeddedPhotoPickerState(
         initialExpandedValue = true,
+        initialMediaSelection = setOfNotNull(model.selected),
         onError = onError,
         onUriPermissionGranted = { uris ->
             taps++
-            uris.lastOrNull()?.let(model::send)
+            // なぞって選ぶと、何枚もまとめて届くことがある。
+            uris.lastOrNull()?.takeIf { it != model.selected }?.let(model::send)
         },
+        // アプリから前の印を外したときにも届くので、いまの写真の印が外されたときだけ TV から消す。
+        onUriPermissionRevoked = { uris -> if (model.selected in uris) model.clear() },
     )
 
-    // 印を外すと写真を読めなくなるので、読み終わるまでは外さない。
-    val inUse = setOfNotNull(model.reading, model.queued)
-    LaunchedEffect(taps, inUse, state.selectedMedia, state.surfacePackage) {
-        val stale = state.selectedMedia - inUse
-        if (state.surfacePackage != null && stale.isNotEmpty()) {
+    LaunchedEffect(taps, model.selected, state.selectedMedia, state.surfacePackage) {
+        val others = state.selectedMedia - setOfNotNull(model.selected)
+        if (state.surfacePackage != null && others.isNotEmpty()) {
             try {
-                state.deselectUris(stale.toList())
+                state.deselectUris(others.toList())
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "印を外す前に写真選択画面が閉じた", e)
             }
@@ -104,7 +106,7 @@ private fun PickerSession(model: PhoneViewModel, onError: (Throwable) -> Unit) {
 private fun canHideSelectionBar(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
     SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 23
 
-/** 「Done」の帯を最初から出さない。 */
+/** 印が付いている間に出る「Done」の帯を出さない。これより古いと、帯を消す方法はない。 */
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 23)
 private fun EmbeddedPhotoPickerFeatureInfo.Builder.hideSelectionBar() {
     setEmbeddedUiCustomizationParams(

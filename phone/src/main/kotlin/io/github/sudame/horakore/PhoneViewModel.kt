@@ -56,8 +56,8 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     var sending by mutableStateOf<Uri?>(null)
         private set
 
-    /** ファイルを読んでいる途中の写真。読み終わるまで、読む許可を手放してはいけない。 */
-    var reading by mutableStateOf<Uri?>(null)
+    /** 最後に選ばれた写真。映すのに失敗したり、TV から消えたりしたら null に戻る。 */
+    var selected by mutableStateOf<Uri?>(null)
         private set
 
     /** 失敗のお知らせ。次の操作まで出しておく。 */
@@ -66,8 +66,11 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** 送信中にタップされた、次に送る写真(最後の 1 枚だけ)。 */
-    var queued by mutableStateOf<Uri?>(null)
-        private set
+    private var queued: Uri? = null
+    private var sendJob: Job? = null
+
+    /** TV への送信が始まったか。始まる前なら、ほかの写真に乗り換えられる。 */
+    private var uploading = false
 
     /** Android の写真選択画面を開けなかったか。次にアプリを起動するまで、本体の一覧で代わりをする。 */
     var pickerFailed by mutableStateOf(false)
@@ -181,46 +184,41 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun apply(status: Status) {
         connection = Connection.Connected(status.people)
-        if (!status.mine) live = null
+        if (!status.mine) {
+            live = null
+            if (sending == null) selected = null
+        }
     }
 
     private fun disconnected(error: IOException) {
         connection = if (error is HttpException && error.code == 403) Connection.NotPaired else Connection.Unreachable
     }
 
+    /** 写真を TV に映す。続けて呼ばれたら、まだ送り始めていない写真はやめて、最後の写真だけを映す。 */
     fun send(uri: Uri) {
         notice = null
         val tv = tv
         val token = token
         if (tv == null || token == null) {
+            selected = null
             notice = R.string.not_paired
             return
         }
-        if (sending != null) {
+        selected = uri
+        if (uploading) {
             queued = uri
             return
         }
+        sendJob?.cancel()
         version++
         sending = uri
-        reading = uri
-        viewModelScope.launch {
-            val image = withContext(Dispatchers.IO) {
-                try {
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } catch (_: IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
-                }
+        sendJob = viewModelScope.launch {
+            val jpeg = coroutineScope {
+                // なぞって何枚も選ばれたときに、途中の写真を映さない。読み込みと並行して待つので、ほとんど遅れない。
+                launch { delay(SETTLE_MILLIS) }
+                prepare(uri)
             }
-            reading = null
-            val jpeg = withContext(Dispatchers.Default) {
-                try {
-                    image?.let(::toJpeg)
-                } catch (_: IOException) {
-                    null
-                }
-            }
+            uploading = true
             if (jpeg == null) {
                 notice = R.string.error_unreadable
             } else {
@@ -239,9 +237,29 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
             }
             version++
             sending = null
-            queued?.let {
-                queued = null
-                send(it)
+            uploading = false
+            val next = queued
+            queued = null
+            if (next != null) send(next) else if (selected != live) selected = null
+        }
+    }
+
+    /** 写真を読んで、TV に送る JPEG にする。読めなければ null。 */
+    private suspend fun prepare(uri: Uri): ByteArray? {
+        val image = withContext(Dispatchers.IO) {
+            try {
+                getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+        }
+        return withContext(Dispatchers.Default) {
+            try {
+                image?.let(::toJpeg)
+            } catch (_: IOException) {
+                null
             }
         }
     }
@@ -250,21 +268,37 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         val tv = tv ?: return
         val token = token ?: return
         notice = null
+        selected = null
         queued = null
         version++
+        val upload = sendJob?.takeIf { uploading }
+        if (upload == null) {
+            sendJob?.cancel()
+            sending = null
+        }
         viewModelScope.launch {
+            // 送っている途中の写真は、映ってから消す。
+            upload?.join()
+            // 待っている間に次の写真が選ばれたら、そちらに置き換わる。
+            if (sending != null) return@launch
+            val started = version
             try {
                 val status = withContext(Dispatchers.IO) { client.clear(tv, token, name) }
-                version++
-                apply(status)
+                if (started == version) {
+                    version++
+                    apply(status)
+                }
             } catch (e: IOException) {
-                notice = R.string.error_clear
-                disconnected(e)
+                if (started == version) {
+                    notice = R.string.error_clear
+                    disconnected(e)
+                }
             }
         }
     }
 
     private companion object {
         const val FIRST_BATCH = 100
+        const val SETTLE_MILLIS = 250L
     }
 }
