@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
@@ -136,9 +137,9 @@ fun parseTaken(text: String?, offset: String?, zone: ZoneId): Long? = try {
 
 private val EXIF_TIME = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
 
-/** TV の画面に収まる大きさの JPEG にする。位置情報などの付加情報もここで落ちる。 */
-fun toJpeg(resolver: ContentResolver, uri: Uri): ByteArray {
-    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+/** 画像ファイルの中身 [image] を、TV の画面に収まる大きさの JPEG にする。位置情報などの付加情報もここで落ちる。 */
+fun toJpeg(image: ByteArray): ByteArray {
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
         val scale = minOf(1920f / info.size.width, 1080f / info.size.height, 1f)
         decoder.setTargetSize(
             (info.size.width * scale).toInt().coerceAtLeast(1),
