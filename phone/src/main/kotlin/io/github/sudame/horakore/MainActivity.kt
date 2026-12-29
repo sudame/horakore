@@ -1,4 +1,4 @@
-package io.github.sudameteasobi.phone
+package io.github.sudame.horakore
 
 import android.Manifest
 import android.content.Context

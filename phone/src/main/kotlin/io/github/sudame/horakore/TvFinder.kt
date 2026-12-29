@@ -1,4 +1,4 @@
-package io.github.sudameteasobi.phone
+package io.github.sudame.horakore
 
 import android.content.Context
 import android.net.nsd.NsdManager
@@ -41,7 +41,7 @@ fun findTvs(context: Context): Flow<Tv> = callbackFlow {
             close()
         }
     }
-    nsd.discoverServices("_teasobi._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
+    nsd.discoverServices("_horakore._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
     awaitClose {
         try {
             nsd.stopServiceDiscovery(listener)

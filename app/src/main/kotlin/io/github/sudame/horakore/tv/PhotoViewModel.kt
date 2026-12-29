@@ -1,4 +1,4 @@
-package io.github.sudameteasobi.tvdemo
+package io.github.sudame.horakore.tv
 
 import android.app.Application
 import android.content.Context
@@ -94,8 +94,8 @@ class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
         }
         // IP アドレスが変わっても、スマホ用アプリが TV を見つけられるようにする。
         val info = NsdServiceInfo().apply {
-            serviceName = "teasobi"
-            serviceType = "_teasobi._tcp"
+            serviceName = "horakore"
+            serviceType = "_horakore._tcp"
             port = running.listeningPort
         }
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, nsdListener)

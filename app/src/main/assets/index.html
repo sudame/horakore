@@ -90,7 +90,7 @@ if (/Android/.test(navigator.userAgent)) {
   const query = new URLSearchParams({ host: location.hostname, port: location.port || '80', key });
   $('app').hidden = false;
   $('install').href = '/app.apk?' + new URLSearchParams({ key });
-  $('open').href = 'teasobi://pair?' + query;
+  $('open').href = 'horakore://pair?' + query;
   $('install').addEventListener('click', () => {
     note('ダウンロードが終わったら、開いてインストールしてください。そのあと、この画面に戻って「アプリで開く」を押すと TV につながります。');
   });

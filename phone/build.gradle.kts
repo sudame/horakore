@@ -6,13 +6,13 @@ plugins {
 }
 
 android {
-    namespace = "io.github.sudameteasobi.phone"
+    namespace = "io.github.sudame.horakore"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "io.github.sudameteasobi.phone"
+        applicationId = "io.github.sudame.horakore"
         minSdk = 29
         // 37 に上げると、TV と通信するのに ACCESS_LOCAL_NETWORK の許可を求める処理が要る。
         targetSdk = 36
