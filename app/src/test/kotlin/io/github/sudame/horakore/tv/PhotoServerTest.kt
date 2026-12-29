@@ -152,6 +152,12 @@ class PhotoServerTest {
         assertEquals(Zoom(2f, 0.25f, 0.75f), zoom)
     }
 
+    @Test fun `向きを付けて知らせると回る`() {
+        request("POST", "/api/photo", body = "a")
+        assertEquals(200, request("POST", "$VIEW&photo=1&turn=3", body = "").first)
+        assertEquals(Zoom(2f, 0.25f, 0.75f, 3), zoom)
+    }
+
     @Test fun `写真が替わったら、前の写真への拡大や細かい画像は無視する`() {
         request("POST", "/api/photo", body = "a")
         request("POST", "/api/photo", body = "b")
@@ -180,7 +186,7 @@ class PhotoServerTest {
 
     @Test fun `拡大の知らせが欠けていたり範囲の外だったりしたら断る`() {
         request("POST", "/api/photo", body = "a")
-        for (bad in listOf("scale=2" to "scale=0.5", "scale=2" to "scale=99", "x=0.25" to "x=NaN", "y=0.75" to "y=2")) {
+        for (bad in listOf("scale=2" to "scale=0.5", "scale=2" to "scale=99", "x=0.25" to "x=NaN", "y=0.75" to "y=2", "y=0.75" to "y=0.75&turn=4")) {
             assertEquals(bad.second, 400, request("POST", "$VIEW&photo=1".replace(bad.first, bad.second), body = "").first)
         }
         assertEquals(400, request("POST", VIEW, body = "").first)

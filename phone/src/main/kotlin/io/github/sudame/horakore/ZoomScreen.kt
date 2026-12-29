@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -41,7 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
 /**
- * TV に映っている写真を、指で広げて見せる画面。TV と同じ 16:9 の枠を出し、枠の中と同じところを TV に映す。
+ * TV に映っている写真を、指で広げたり回したりして見せる画面。TV と同じ 16:9 の枠を出し、枠の中と同じところを TV に映す。
  * 写真選択画面を片付けると見ていた場所を忘れるので、入れ替えずに、上に重ねて出す。
  */
 @Composable
@@ -78,11 +79,13 @@ fun ZoomScreen(model: PhoneViewModel) {
                 )
                 ZoomButton(R.string.zoom_close, model::closeZoom)
             }
-            ZoomButton(
-                R.string.zoom_reset,
-                model::resetZoom,
+            Row(
                 Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ZoomButton(R.string.turn, model::turnPhoto)
+                ZoomButton(R.string.zoom_reset, model::resetZoom)
+            }
         }
     }
 }
@@ -102,24 +105,25 @@ private fun ZoomStage(
     onMove: (Pinch, photo: Size, frame: Size) -> Unit,
     onReset: () -> Unit,
 ) {
-    val whole = zoom == Zoom.Whole
+    val whole = zoom.scale == 1f
+    val turn = zoom.turn
     Canvas(
         Modifier
             .fillMaxSize()
-            .pointerInput(photo) {
+            .pointerInput(photo, turn) {
                 detectTransformGestures { centroid, pan, times, _ ->
                     val from = centroid - size.toSize().center
                     val to = from + pan
                     val frame = frameIn(size.toSize())
-                    onMove(Pinch(from.x, from.y, to.x, to.y, times), photo.fitIn(frame), frame)
+                    onMove(Pinch(from.x, from.y, to.x, to.y, times), photo.fitIn(frame, turn), frame)
                 }
             }
-            .pointerInput(photo, whole) {
+            .pointerInput(photo, turn, whole) {
                 detectTapGestures(onDoubleTap = { tap ->
                     if (whole) {
                         val at = tap - size.toSize().center
                         val frame = frameIn(size.toSize())
-                        onMove(Pinch(at.x, at.y, at.x, at.y, DOUBLE_TAP_SCALE), photo.fitIn(frame), frame)
+                        onMove(Pinch(at.x, at.y, at.x, at.y, DOUBLE_TAP_SCALE), photo.fitIn(frame, turn), frame)
                     } else {
                         onReset()
                     }
@@ -127,14 +131,21 @@ private fun ZoomStage(
             },
     ) {
         val frame = frameIn(size)
-        val shown = photo.fitIn(frame) * zoom.scale
-        val corner = center - Offset(shown.width * zoom.x, shown.height * zoom.y)
+        val shown = photo.fitIn(frame, turn) * zoom.scale
+        val middle = center + Offset(shown.width * (0.5f - zoom.x), shown.height * (0.5f - zoom.y))
+        // 回す前の大きさで置いてから、写真の中心で回す。
+        val plain = shown.turned(turn)
         clipRect {
-            drawImage(
-                photo,
-                dstOffset = IntOffset(corner.x.roundToInt(), corner.y.roundToInt()),
-                dstSize = IntSize(shown.width.roundToInt(), shown.height.roundToInt()),
-            )
+            rotate(turn * 90f, middle) {
+                drawImage(
+                    photo,
+                    dstOffset = IntOffset(
+                        (middle.x - plain.width / 2).roundToInt(),
+                        (middle.y - plain.height / 2).roundToInt(),
+                    ),
+                    dstSize = IntSize(plain.width.roundToInt(), plain.height.roundToInt()),
+                )
+            }
         }
         drawFrame(frame)
     }
@@ -158,9 +169,12 @@ private fun frameIn(screen: Size): Size {
     return Size(width, width * 9 / 16)
 }
 
-private fun ImageBitmap.fitIn(frame: Size): Size {
-    val fit = minOf(frame.width / width, frame.height / height)
-    return Size(width * fit, height * fit)
+/** 回して枠に収めたときの大きさ。 */
+private fun ImageBitmap.fitIn(frame: Size, turn: Int): Size {
+    val turned = Size(width.toFloat(), height.toFloat()).turned(turn)
+    return turned * minOf(frame.width / turned.width, frame.height / turned.height)
 }
+
+private fun Size.turned(turn: Int) = if (turn % 2 == 0) this else Size(height, width)
 
 private const val DOUBLE_TAP_SCALE = 3f

@@ -268,7 +268,10 @@ private fun BottomBar(model: PhoneViewModel) {
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (model.canZoom) OutlinedButton(model::openZoom) { Text(stringResource(R.string.zoom)) }
+                if (model.canZoom) {
+                    OutlinedButton(model::openZoom) { Text(stringResource(R.string.zoom)) }
+                    OutlinedButton(model::turnPhoto) { Text(stringResource(R.string.turn)) }
+                }
             }
             model.playback?.let { VideoControls(model, it) }
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

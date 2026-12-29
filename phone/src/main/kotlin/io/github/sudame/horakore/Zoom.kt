@@ -1,10 +1,19 @@
 package io.github.sudame.horakore
 
-/** 写真の見せ方。[scale] は全体が収まる大きさの何倍か、[x] と [y] は枠の中央に置くところ(写真の左上が 0、右下が 1)。 */
-data class Zoom(val scale: Float, val x: Float, val y: Float) {
+/**
+ * 写真の見せ方。[turn] は時計回りに 90 度ずつ回す回数(0〜3)。[scale] は、回したあとの全体が収まる大きさの何倍か。
+ * [x] と [y] は枠の中央に置くところ(回したあとの写真の左上が 0、右下が 1)。
+ */
+data class Zoom(val scale: Float, val x: Float, val y: Float, val turn: Int = 0) {
+    /** 向きはそのままで、全体を見せる。 */
+    fun whole() = Whole.copy(turn = turn)
+
+    /** 時計回りに 90 度回して、全体を見せる。 */
+    fun turned() = Whole.copy(turn = (turn + 1) % 4)
+
     /**
      * 指の動きを反映する。[pinch] の座標は枠の中央が原点。
-     * [photo] は枠に収めたときの写真の大きさ、[frame] は枠の大きさ。写真の外の余白は見せない。
+     * [photo] は回して枠に収めたときの写真の大きさ、[frame] は枠の大きさ。写真の外の余白は見せない。
      */
     fun move(pinch: Pinch, photo: Pair<Float, Float>, frame: Pair<Float, Float>): Zoom {
         val next = (scale * pinch.times).coerceIn(1f, MAX_SCALE)
@@ -16,6 +25,7 @@ data class Zoom(val scale: Float, val x: Float, val y: Float) {
             next,
             center(x, pinch.fromX, pinch.toX, photo.first, frame.first),
             center(y, pinch.fromY, pinch.toY, photo.second, frame.second),
+            turn,
         )
     }
 

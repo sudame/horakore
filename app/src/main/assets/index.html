@@ -50,9 +50,10 @@
   #app a { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px;
     border: 1px solid #3a4051; color: var(--text); text-decoration: none; }
   #app p:last-child { margin: 10px 0 0; }
-  .status { display: flex; align-items: center; gap: 10px; }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   #message { flex: 1; }
-  #zoom-open { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); background: transparent;
+  #message.error { flex-basis: 100%; }  /* 長いので、ボタンの上に置く */
+  #zoom-open, #turn { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); background: transparent;
     color: var(--accent); font: 700 15px system-ui, sans-serif; touch-action: manipulation; }
   /* 指を画面のどこに置いてもよいように、画面全体で操作を受ける。 */
   #zoom { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
@@ -91,6 +92,7 @@
   <div class="status">
     <div id="message" role="status">TV につないでいます</div>
     <button id="zoom-open" type="button" hidden>拡大する</button>
+    <button id="turn" type="button" hidden>回転</button>
   </div>
   <div class="actions">
     <button id="clear" type="button" hidden>TV から消す</button>
@@ -101,7 +103,7 @@
 <dialog id="zoom" aria-label="TV の写真を拡大する">
   <div id="zoom-stage"><div id="zoom-frame"><img id="zoom-image" alt=""></div></div>
   <div id="zoom-top"><p id="zoom-message" role="status"></p><button id="zoom-close" type="button">閉じる</button></div>
-  <div id="zoom-bottom"><button id="zoom-reset" type="button">全体を見せる</button></div>
+  <div id="zoom-bottom"><button id="zoom-turn" type="button">回転</button><button id="zoom-reset" type="button">全体を見せる</button></div>
 </dialog>
 <script>
 'use strict';
@@ -273,10 +275,12 @@ $('clear').addEventListener('click', clearTv);
 
 // 拡大。スマホの画面に TV と同じ 16:9 の枠を出し、枠の中と同じところを TV に映す。
 const MAX_SCALE = 8, DOUBLE_TAP_SCALE = 3, DETAIL_PIXELS = 8e6, DETAIL_SIDE = 4096;
-const WHOLE = { scale: 1, x: 0.5, y: 0.5 };  // x と y は、枠の中央に置くところ(写真の左上が 0、右下が 1)
+// turn は時計回りに 90 度ずつ回す回数(0〜3)。x と y は枠の中央に置くところ(回したあとの写真の左上が 0、右下が 1)。
+const WHOLE = { scale: 1, x: 0.5, y: 0.5, turn: 0 };
 const ZOOM_HELP = '2 本の指で広げると、TV でも同じところが大きくなります';
 let zoom = WHOLE;
 let zoomPhoto = null;   // 拡大の画面で開いている写真の番号
+let turned = { photo: null, turn: 0 };  // 写真を回した回数。画面を閉じても、写真が替わるまで向きは残る
 let detail = null;      // TV に送った細かい画像の { photo, url }
 let wanted = null;      // 次に TV に知らせること。古いものは送らず、最後のものだけを送る
 let telling = false;
@@ -284,14 +288,16 @@ const fingers = new Map();
 
 /** ブラウザで開けた写真だけ拡大できる。写真が替わったり消えたりしたら、開いている画面も閉じる。 */
 function refreshZoom() {
+  $('turn').hidden = !livePhoto;
   $('zoom-open').hidden = !(livePhoto && liveItem.button.querySelector('img'));
   if ($('zoom').open && zoomPhoto !== livePhoto) $('zoom').close();
 }
 
-/** 枠に収めたときの写真の大きさ。 */
+/** 回して枠に収めたときの写真の大きさ。 */
 function fitted() {
   const frame = $('zoom-frame'), image = $('zoom-image');
-  const w = image.naturalWidth || 16, h = image.naturalHeight || 9;
+  let w = image.naturalWidth || 16, h = image.naturalHeight || 9;
+  if (zoom.turn % 2) [w, h] = [h, w];
   const fit = Math.min(frame.clientWidth / w, frame.clientHeight / h);
   return { w: w * fit, h: h * fit, frameW: frame.clientWidth, frameH: frame.clientHeight };
 }
@@ -299,10 +305,10 @@ function fitted() {
 function drawZoom() {
   const { w, h } = fitted();
   const image = $('zoom-image');
-  image.style.width = w + 'px';
-  image.style.height = h + 'px';
+  image.style.width = (zoom.turn % 2 ? h : w) + 'px';
+  image.style.height = (zoom.turn % 2 ? w : h) + 'px';
   image.style.transform =
-    `translate(${(0.5 - zoom.x) * w * zoom.scale}px, ${(0.5 - zoom.y) * h * zoom.scale}px) scale(${zoom.scale})`;
+    `translate(${(0.5 - zoom.x) * w * zoom.scale}px, ${(0.5 - zoom.y) * h * zoom.scale}px) rotate(${zoom.turn * 90}deg) scale(${zoom.scale})`;
 }
 
 /** 枠の中央から見て from にあった写真の点が to に来るように、times 倍に拡大する。写真の外の余白は見せない。 */
@@ -313,15 +319,21 @@ function moveZoom(from, to, times) {
     const half = Math.min(frame / (2 * size * scale), 0.5);
     return Math.min(Math.max(now + a / (size * zoom.scale) - b / (size * scale), half), 1 - half);
   };
-  setZoom({ scale, x: center(zoom.x, from.x, to.x, w, frameW), y: center(zoom.y, from.y, to.y, h, frameH) });
+  setZoom({ turn: zoom.turn, scale, x: center(zoom.x, from.x, to.x, w, frameW), y: center(zoom.y, from.y, to.y, h, frameH) });
 }
 
 function setZoom(next) {
   zoom = next;
-  drawZoom();
-  wanted = { photo: zoomPhoto, ...zoom };
+  if ($('zoom').open) drawZoom();
+  turned = { photo: livePhoto, turn: zoom.turn };
+  wanted = { photo: livePhoto, ...zoom };
   tellTv();
 }
+
+function currentTurn() { return turned.photo === livePhoto ? turned.turn : 0; }
+
+/** 向きはそのままで、全体を見せる。 */
+function showWhole() { setZoom({ ...WHOLE, turn: zoom.turn }); }
 
 async function tellTv() {
   if (telling) return;
@@ -333,7 +345,10 @@ async function tellTv() {
       const status = await api('POST', '/api/photo/view?' + new URLSearchParams(view));
       if (view.photo === livePhoto && !sending) applyStatus(status);
       sayZoom(ZOOM_HELP);
-    } catch (error) { sayZoom(explain(error), true); }
+    } catch (error) {
+      sayZoom(explain(error), true);
+      if (!$('zoom').open && !sending) say(explain(error), true);
+    }
   }
   telling = false;
 }
@@ -360,7 +375,7 @@ async function sendDetail(item, photo) {
 
 $('zoom-open').addEventListener('click', () => {
   zoomPhoto = livePhoto;
-  zoom = WHOLE;
+  zoom = { ...WHOLE, turn: currentTurn() };
   fingers.clear();
   sayZoom(ZOOM_HELP);
   const ready = detail && detail.photo === zoomPhoto;
@@ -372,9 +387,13 @@ $('zoom-open').addEventListener('click', () => {
 $('zoom-image').addEventListener('load', drawZoom);
 addEventListener('resize', () => { if ($('zoom').open) drawZoom(); });
 $('zoom-close').addEventListener('click', () => $('zoom').close());
-$('zoom-reset').addEventListener('click', () => setZoom(WHOLE));
+$('zoom-reset').addEventListener('click', showWhole);
+for (const id of ['turn', 'zoom-turn']) $(id).addEventListener('click', () => {
+  notice = null;
+  setZoom({ ...WHOLE, turn: (currentTurn() + 1) % 4 });
+});
 $('zoom').addEventListener('close', () => {
-  if (zoomPhoto === livePhoto && zoom !== WHOLE) setZoom(WHOLE);
+  if (zoomPhoto === livePhoto && zoom.scale > 1) showWhole();
   zoomPhoto = null;
 });
 
@@ -395,7 +414,7 @@ $('zoom-stage').addEventListener('pointerdown', event => {
   if (fingers.size > 1) tap = null;
   else if (tap && event.timeStamp - tap.time < 300 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < 40) {
     tap = null;
-    if (zoom.scale > 1) setZoom(WHOLE);
+    if (zoom.scale > 1) showWhole();
     else { const at = grip(); moveZoom(at, at, DOUBLE_TAP_SCALE); }
   } else tap = { time: event.timeStamp, x: event.clientX, y: event.clientY };
 });
