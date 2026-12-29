@@ -25,7 +25,7 @@
   #grid .sending .badge { display: block; background: #000c; color: #fff; }
   #grid .live { outline: 4px solid var(--accent); outline-offset: -4px; }
   #grid .live .badge { display: block; background: var(--accent); color: #221a00; }
-  button:focus-visible, input:focus-visible + label { outline: 3px solid #fff; outline-offset: 2px; }
+  button:focus-visible, summary:focus-visible, input:focus-visible + label { outline: 3px solid #fff; outline-offset: 2px; }
   footer { position: fixed; inset: auto 0 0 0; background: var(--bg); border-top: 1px solid #3a4051;
     padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); }
   #message { min-height: 26px; font-size: 14px; color: var(--sub); }
@@ -36,12 +36,12 @@
   .actions label { background: var(--accent); color: #221a00; }
   #clear { background: transparent; color: var(--text); border: 1px solid #6b7389; }
   #files { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  #app { border: 1px solid #3a4051; border-radius: 12px; padding: 14px 16px; margin-bottom: 20px; font-size: 14px; }
+  #app { margin-top: 20px; color: var(--sub); font-size: 13px; }
+  #app summary { width: fit-content; margin: 0 auto; padding: 12px; touch-action: manipulation; }
   #app p { margin: 0 0 10px; }
   #app div { display: flex; gap: 10px; }
-  #app a { flex: 1; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 10px;
-    border: 1px solid #6b7389; color: var(--text); font-weight: 700; text-decoration: none; }
-  #app-note { color: var(--sub); }
+  #app a { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px;
+    border: 1px solid #3a4051; color: var(--text); text-decoration: none; }
   #app p:last-child { margin: 10px 0 0; }
   [hidden] { display: none !important; }
 </style>
@@ -50,13 +50,14 @@
 <h1>タップした写真が TV に映ります</h1>
 <p class="sub">選んだ写真はこのスマホの中に並ぶだけです。タップするまで TV には送られません。</p>
 <label class="name-field">TV に出す名前<input id="name" maxlength="20" autocomplete="nickname" enterkeyhint="done" placeholder="例: みき"></label>
-<div id="app" hidden>
-  <p>アプリを入れると、スマホの写真一覧から直接選べます。次からは QR コードも要りません。</p>
-  <div><a id="install">アプリを入れる</a><a id="open">アプリで開く</a></div>
-  <p id="app-note" role="status" hidden></p>
-</div>
 <div id="empty"><strong>見せたい写真をまとめて選んでおけます</strong>あとから追加もできます</div>
 <div id="grid"></div>
+<details id="app" hidden>
+  <summary>よく使う方へ: Android アプリもあります</summary>
+  <p>アプリがなくても、このページだけで写真を映せます。アプリを入れると、次からは QR コードを読まずに使えます。</p>
+  <div><a id="install">アプリを入れる</a><a id="open">アプリで開く</a></div>
+  <p id="app-note" role="status" hidden></p>
+</details>
 <footer>
   <div id="message" role="status">TV につないでいます</div>
   <div class="actions">
@@ -86,11 +87,15 @@ $('name').addEventListener('keydown', event => {
 });
 
 if (/Android/.test(navigator.userAgent)) {
-  const note = text => { $('app-note').textContent = text; $('app-note').hidden = false; };
+  const note = text => { $('app-note').textContent = text; $('app-note').hidden = false; scrollTo({ top: document.body.scrollHeight }); };
   const query = new URLSearchParams({ host: location.hostname, port: location.port || '80', key });
   $('app').hidden = false;
   $('install').href = '/app.apk?' + new URLSearchParams({ key });
   $('open').href = 'horakore://pair?' + query;
+  // 開いた中身が、下に固定した操作欄に隠れないようにする。
+  $('app').addEventListener('toggle', () => {
+    if ($('app').open) scrollTo({ top: document.body.scrollHeight });
+  });
   $('install').addEventListener('click', () => {
     note('ダウンロードが終わったら、開いてインストールしてください。そのあと、この画面に戻って「アプリで開く」を押すと TV につながります。');
   });
