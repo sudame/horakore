@@ -14,48 +14,106 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# ジョブの name が必須チェックの名前になる。変えるときは GitHub 側の rules も変える
+# 必須チェックは check と lint-workflows の 2 つ。name を変えるときは GitHub 側の rules も変える
 jobs:
-  check:
-    name: check
+  # 重い処理を別々のジョブで同時に走らせる。結果は下の check がまとめる。
+  # モジュールが増えても漏れないよう、モジュール名は「:app だけ別にする」ことにだけ使う。
+  gradle:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: test
+            tasks: testDebugUnitTest
+          - name: lint
+            tasks: lintDebug lintVitalRelease
+          # スマホ用アプリの release(R8 が重い)も同梱のために作られる。
+          # その release の lintVital は lint のジョブで動かすので、ここでは省く。
+          - name: build-app
+            tasks: :app:assembleDebug -x lintVitalRelease
+          - name: build-others
+            tasks: assembleDebug -x :app:assembleDebug
     env:
       # ランナーに最初から入っている SDK を指していて、mise.toml の ANDROID_HOME と食い違うとビルドが止まる
       ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
+      # コミットごとに versionCode が変わると R8 などのビルドキャッシュが効かないので、固定する
+      ORG_GRADLE_PROJECT_fixedVersionCode: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # versionCode をコミット数から決めるので、全履歴が要る
           persist-credentials: false
 
       # JDK と ANDROID_HOME は Mac と同じく mise.toml で決まる
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          install_args: java
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sdk
         with:
           path: .android-sdk
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-android-sdk.sh') }}
 
       - name: Android SDK を用意
+        if: steps.sdk.outputs.cache-hit != 'true'
         run: mise run setup
+
+      # 依存とビルドキャッシュ。main で毎回保存し直して、PR はいちばん新しいものを使う。
+      # 依存を更新した PR でも、変わっていない分は使い回せる。
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: gradle-${{ matrix.name }}-
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-provider: basic
+          cache-provider: external
 
-      # モジュール名を付けないので、モジュールが増えても全部が対象になる
-      - name: テスト・Lint・ビルド
-        run: ./gradlew --continue testDebugUnitTest lintDebug assembleDebug
+      - name: Gradle を実行
+        env:
+          TASKS: ${{ matrix.tasks }}
+        run: |
+          read -ra tasks <<< "$TASKS"
+          ./gradlew --continue "${tasks[@]}"
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ matrix.name }}-${{ github.run_id }}
 
       - name: 失敗時のレポートを保存
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: reports
+          name: reports-${{ matrix.name }}
           path: "*/build/reports/"
           if-no-files-found: ignore
           retention-days: 7
+
+  # 必須チェック。GitHub はスキップされたチェックを成功とみなすので、always() で必ず動かし、
+  # 全部が success のとき以外(失敗、キャンセル、スキップ)は落とす。
+  check:
+    name: check
+    if: always()
+    needs: gradle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 全部のジョブが成功したか確かめる
+        env:
+          RESULT: ${{ needs.gradle.result }}
+        run: |
+          echo "gradle: $RESULT"
+          [ "$RESULT" = success ]
 
   lint-workflows:
     name: lint-workflows
