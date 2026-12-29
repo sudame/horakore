@@ -74,6 +74,6 @@ mise run deploy
 
 ## CI
 
-PR を作るか更新すると、GitHub Actions の `check` がテスト、Lint、デバッグビルドをまとめて実行します。対象は全モジュールです。`lint-workflows` は [arbitre](https://github.com/jdx/arbitre)(旧 jactionlint)でワークフローを検査します。手元では `mise run lint-workflows` で同じ検査ができます。
+PR を作るか更新すると、GitHub Actions がテスト(`test`)、Lint(`lint`)、デバッグビルド(`build-app` と `build-others`)を同時に実行します。対象は全モジュールです。全部が成功したときだけ `check` が成功します。`lint-workflows` は [arbitre](https://github.com/jdx/arbitre)(旧 jactionlint)でワークフローを検査します。手元では `mise run lint-workflows` で同じ検査ができます。
 
 失敗したときは、実行ページの Artifacts からレポートを取れます。配布の自動化(CD)はしていません。
