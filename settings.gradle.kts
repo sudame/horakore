@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "google-tv-app-teasobi"
+rootProject.name = "horakore"
 include(":app") // TV
 include(":phone") // Android スマホ。TV アプリに同梱して配る

@@ -1,4 +1,4 @@
-package io.github.sudameteasobi.tvdemo
+package io.github.sudame.horakore.tv
 
 import java.net.HttpURLConnection
 import java.net.Proxy

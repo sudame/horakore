@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "io.github.sudameteasobi.tvdemo"
+    namespace = "io.github.sudame.horakore.tv"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "io.github.sudameteasobi.tvdemo"
+        applicationId = "io.github.sudame.horakore.tv"
         minSdk = 28
         targetSdk = 37
         versionCode = rootProject.extra["gitVersionCode"] as Int

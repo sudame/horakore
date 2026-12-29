@@ -1,4 +1,4 @@
-package io.github.sudameteasobi.tvdemo
+package io.github.sudame.horakore.tv
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable

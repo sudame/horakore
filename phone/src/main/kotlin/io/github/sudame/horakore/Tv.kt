@@ -1,4 +1,4 @@
-package io.github.sudameteasobi.phone
+package io.github.sudame.horakore
 
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -16,7 +16,7 @@ data class Tv(val host: String, val port: Int)
 data class Pairing(val tv: Tv, val key: String) {
     companion object {
         /**
-         * `teasobi://pair?host=192.168.1.5&port=8080&key=…` を読む。
+         * `horakore://pair?host=192.168.1.5&port=8080&key=…` を読む。
          * リンクはどの Web ページからでも開けるので、写真を家の外へ送らせないように、家の中の住所だけを受け付ける。
          */
         fun parse(link: String): Pairing? {
@@ -25,7 +25,7 @@ data class Pairing(val tv: Tv, val key: String) {
             } catch (_: URISyntaxException) {
                 return null
             }
-            if (uri.scheme != "teasobi" || uri.host != "pair") return null
+            if (uri.scheme != "horakore" || uri.host != "pair") return null
             val query = uri.rawQuery.orEmpty().split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
             val host = query["host"]?.takeIf(::isPrivateIpv4) ?: return null
             val port = query["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null

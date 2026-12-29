@@ -1,4 +1,4 @@
-package io.github.sudameteasobi.phone
+package io.github.sudame.horakore
 
 import android.content.ContentResolver
 import android.content.ContentUris

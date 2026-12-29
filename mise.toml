@@ -31,12 +31,12 @@ run = "arbitre --strict-exit"
 description = "ビルドして、adb で接続中の Google TV に入れて起動する"
 run = [
   "./gradlew :app:installDebug",
-  "adb shell am start -n io.github.sudameteasobi.tvdemo/.MainActivity",
+  "adb shell am start -n io.github.sudame.horakore.tv/.MainActivity",
 ]
 
 [tasks.deploy-phone]
 description = "スマホ用アプリをビルドして、adb で接続中のスマホに入れて起動する"
 run = [
   "./gradlew :phone:installRelease",
-  "adb shell am start -n io.github.sudameteasobi.phone/.MainActivity",
+  "adb shell am start -n io.github.sudame.horakore/.MainActivity",
 ]
