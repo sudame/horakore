@@ -76,7 +76,7 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
 
     /** TV に映っている、このスマホの写真の番号。拡大を知らない古い TV アプリでは、写真が映っていても null。 */
     private var photo by mutableStateOf<Int?>(null)
-    val canZoom get() = photo != null && live != null
+    val canZoom get() = photo != null && live != null && connection is Connection.Connected
 
     /** 拡大の様子。拡大の画面を開いていなければ null。 */
     var zoom by mutableStateOf<Zoom?>(null)
@@ -85,6 +85,9 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     /** 拡大の画面に出す写真。読み込み中は null。 */
     var preview by mutableStateOf<Bitmap?>(null)
         private set
+
+    /** 映っている写真を回した回数。拡大の画面を閉じても、写真が替わるまで向きは残る。 */
+    private var turn = 0
     private var previewJob: Job? = null
 
     /** 細かい画像を送り終えた写真の番号。 */
@@ -236,7 +239,10 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         connection = Connection.Connected(status.people)
         playback = status.video
         // 別の写真に替わったり、消えたりしたら、TV の拡大も終わっている。
-        if (photo != status.photo) leaveZoom()
+        if (photo != status.photo) {
+            leaveZoom()
+            turn = 0
+        }
         photo = status.photo
         if (!status.mine) {
             live = null
@@ -484,7 +490,7 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         val tv = tv ?: return
         val token = token ?: return
         notice = null
-        zoom = Zoom.Whole
+        zoom = Zoom.Whole.copy(turn = turn)
         previewJob = viewModelScope.launch {
             val bitmap = open(uri, ::decodeDetail)
             if (bitmap == null) {
@@ -510,11 +516,16 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         showZoom(now.move(pinch, photo.width to photo.height, frame.width to frame.height))
     }
 
-    fun resetZoom() = showZoom(Zoom.Whole)
+    fun resetZoom() {
+        zoom?.let { showZoom(it.whole()) }
+    }
 
-    /** 拡大の画面を閉じて、TV を全体の表示に戻す。 */
+    /** 時計回りに 90 度回す。拡大の画面を開いていなくても使える。 */
+    fun turnPhoto() = showZoom(Zoom.Whole.copy(turn = turn).turned())
+
+    /** 拡大の画面を閉じて、TV を全体の表示に戻す。向きは残す。 */
     fun closeZoom() {
-        if (zoom != Zoom.Whole) resetZoom()
+        if (zoom?.scale != 1f) resetZoom()
         leaveZoom()
     }
 
@@ -526,7 +537,8 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun showZoom(next: Zoom) {
         val number = photo ?: return
-        zoom = next
+        if (zoom != null) zoom = next
+        turn = next.turn
         wantedZoom = number to next
         if (telling) return
         telling = true

@@ -73,7 +73,7 @@ class TvClient(private val clientId: String) {
     fun zoom(tv: Tv, key: String, name: String, photo: Int, zoom: Zoom): Status = status(
         request(
             tv, key, name, "POST",
-            "/api/photo/view?photo=$photo&scale=${zoom.scale}&x=${zoom.x}&y=${zoom.y}",
+            "/api/photo/view?photo=$photo&scale=${zoom.scale}&x=${zoom.x}&y=${zoom.y}&turn=${zoom.turn}",
             ByteArray(0),
         ),
     )

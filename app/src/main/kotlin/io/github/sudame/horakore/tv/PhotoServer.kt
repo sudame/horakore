@@ -15,8 +15,11 @@ enum class PlayState { Loading, Playing, Paused, Ended, Waiting, Failed }
 /** 再生の様子。[position] と [duration] はミリ秒で、長さが分かるまで [duration] は 0。 */
 data class Playback(val state: PlayState, val position: Long, val duration: Long)
 
-/** 写真の見せ方。[scale] は全体が収まる大きさの何倍か、[x] と [y] は画面の中央に置くところ(写真の左上が 0、右下が 1)。 */
-data class Zoom(val scale: Float, val x: Float, val y: Float) {
+/**
+ * 写真の見せ方。[turn] は時計回りに 90 度ずつ回す回数(0〜3)。[scale] は、回したあとの全体が収まる大きさの何倍か。
+ * [x] と [y] は画面の中央に置くところ(回したあとの写真の左上が 0、右下が 1)。
+ */
+data class Zoom(val scale: Float, val x: Float, val y: Float, val turn: Int = 0) {
     companion object {
         const val MAX_SCALE = 8f
         val Whole = Zoom(1f, 0.5f, 0.5f)
@@ -34,7 +37,7 @@ interface Screen {
      */
     fun prepareDetail(image: ByteArray): (() -> Unit)?
 
-    /** 映っている写真を拡大する。別の写真を映すと、全体の表示に戻る。 */
+    /** 映っている写真を拡大したり回したりする。別の写真を映すと、元の向きの全体の表示に戻る。 */
     fun zoom(zoom: Zoom)
 
     /** そのまま再生できそうな形式か。 */
@@ -238,7 +241,7 @@ class PhotoServer(
         return status(client)
     }
 
-    /** 拡大できるのは、映っている写真を送ったスマホだけ。 */
+    /** 拡大や回転ができるのは、映っている写真を送ったスマホだけ。 */
     private fun zoom(session: IHTTPSession, client: String): Response {
         fun number(name: String, range: ClosedFloatingPointRange<Float>) =
             session.parameters[name]?.firstOrNull()?.toFloatOrNull()?.takeIf { it in range }
@@ -246,8 +249,10 @@ class PhotoServer(
         val scale = number("scale", 1f..Zoom.MAX_SCALE)
         val x = number("x", 0f..1f)
         val y = number("y", 0f..1f)
-        if (number == null || scale == null || x == null || y == null) return error(Response.Status.BAD_REQUEST)
-        synchronized(lock) { if (isShowing(client, number)) screen.zoom(Zoom(scale, x, y)) }
+        // 回転を知らない古いスマホ用アプリは、回数を付けない。
+        val turn = (session.parameters["turn"]?.firstOrNull() ?: "0").toIntOrNull()?.takeIf { it in 0..3 }
+        if (number == null || scale == null || x == null || y == null || turn == null) return error(Response.Status.BAD_REQUEST)
+        synchronized(lock) { if (isShowing(client, number)) screen.zoom(Zoom(scale, x, y, turn)) }
         return status(client)
     }
 

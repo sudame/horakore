@@ -33,6 +33,17 @@ class ZoomTest {
         assertEquals(Zoom.Whole, Zoom(2f, 0.4f, 0.6f).move(0f, 0f, 0f, 0f, 0.1f))
     }
 
+    @Test fun `回すと全体を見せ、4 回で元の向きに戻る`() {
+        assertEquals(Zoom(1f, 0.5f, 0.5f, 1), Zoom(3f, 0.4f, 0.6f).turned())
+        assertEquals(Zoom.Whole, Zoom(3f, 0.4f, 0.6f, 3).turned())
+    }
+
+    @Test fun `拡大しても全体に戻しても、向きは変わらない`() {
+        val moved = Zoom(1f, 0.5f, 0.5f, 3).move(0f, 0f, 0f, 0f, 2f)
+        assertEquals(3, moved.turn)
+        assertEquals(Zoom(1f, 0.5f, 0.5f, 3), moved.whole())
+    }
+
     @Test fun `倍率には上限がある`() {
         assertEquals(Zoom.MAX_SCALE, Zoom(6f, 0.5f, 0.5f).move(0f, 0f, 0f, 0f, 9f).scale, 0f)
     }

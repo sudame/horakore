@@ -48,6 +48,7 @@
     <string name="clear">TV から消す</string>
     <string name="zoom">拡大する</string>
     <string name="zoom_help">2 本の指で広げると、TV でも同じところが大きくなります</string>
+    <string name="turn">回転</string>
     <string name="zoom_reset">全体を見せる</string>
     <string name="zoom_close">閉じる</string>
     <string name="pick">ほかの写真や動画</string>

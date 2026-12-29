@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.tv.material3.MaterialTheme
@@ -186,16 +187,23 @@ private fun PhotoScreen(photo: ShownPhoto) {
     val scale by animateFloatAsState(photo.zoom.scale, FOLLOW, label = "scale")
     val x by animateFloatAsState(photo.zoom.x, FOLLOW, label = "x")
     val y by animateFloatAsState(photo.zoom.y, FOLLOW, label = "y")
+    val angle by animateFloatAsState(photo.turns * 90f, FOLLOW, label = "angle")
+    // 横倒しにした割合。0 なら元の縦横のまま、1 なら縦と横が入れ替わっている。
+    val lying by animateFloatAsState((photo.turns % 2).toFloat(), FOLLOW, label = "lying")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Image(
             bitmap.asImageBitmap(),
             contentDescription = stringResource(R.string.photo_description),
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                val fit = minOf(size.width / bitmap.width, size.height / bitmap.height)
-                scaleX = scale
-                scaleY = scale
-                translationX = shift(x, bitmap.width * fit * scale, size.width)
-                translationY = shift(y, bitmap.height * fit * scale, size.height)
+                val upright = minOf(size.width / bitmap.width, size.height / bitmap.height)
+                val sideways = minOf(size.width / bitmap.height, size.height / bitmap.width)
+                val fit = lerp(upright, sideways, lying) * scale
+                val turned = photo.turns % 2 == 1
+                rotationZ = angle
+                scaleX = fit / upright
+                scaleY = fit / upright
+                translationX = shift(x, (if (turned) bitmap.height else bitmap.width) * fit, size.width)
+                translationY = shift(y, (if (turned) bitmap.width else bitmap.height) * fit, size.height)
             },
             contentScale = ContentScale.Fit,
         )

@@ -14,6 +14,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.edit
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -28,6 +29,16 @@ import kotlin.math.sqrt
 class ShownPhoto(bitmap: Bitmap) {
     var bitmap by mutableStateOf(bitmap)
     var zoom by mutableStateOf(Zoom.Whole)
+        private set
+
+    /** これまでに回した回数。270 度から 0 度へも、逆に戻らず時計回りに続けて回して見せるために、4 で戻さずに数える。 */
+    var turns by mutableIntStateOf(0)
+        private set
+
+    fun show(next: Zoom) {
+        turns += (next.turn - zoom.turn).mod(4)
+        zoom = next
+    }
 }
 
 /** 写真も動画の先読みも、ここ(メモリ)にだけ置く。画面を離れると [stop] で消える。 */
@@ -162,7 +173,7 @@ class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
     }
 
     override fun zoom(zoom: Zoom) {
-        photo?.zoom = zoom
+        photo?.show(zoom)
     }
 
     /** [scale] は、画像の幅と高さから縮小の割合を決める。1 を超えても拡大はしない。画像として読めなければ null。 */
