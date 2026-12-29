@@ -1,3 +1,13 @@
+// Android Gradle Plugin が使う間接の依存を、脆弱性の直った版まで上げる。
+// Android Gradle Plugin 自身が直った版を使うようになったら消してよい。
+buildscript {
+    dependencies {
+        constraints {
+            libs.bundles.patched.build.tools.get().forEach { classpath(it) }
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false
@@ -12,3 +22,12 @@ extra["gitVersionCode"] = providers.gradleProperty("fixedVersionCode").orElse(
         workingDir = rootDir
     }.standardOutput.asText,
 ).get().trim().toInt()
+
+// Android Lint は上とは別に依存を解決するので、こちらも上げる。
+subprojects {
+    configurations.matching { it.name == "androidLintTool" }.configureEach {
+        rootProject.libs.bundles.patched.build.tools.get().forEach {
+            dependencyConstraints.add(project.dependencies.constraints.create(it))
+        }
+    }
+}
