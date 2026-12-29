@@ -14,10 +14,12 @@
   .name-field { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-size: 14px; }
   .name-field input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 8px;
     border: 1px solid #6b7389; background: var(--panel); color: var(--text); font: 16px system-ui, sans-serif; }
-  #empty { border: 1px solid #3a4051; border-radius: 12px; padding: 36px 20px; text-align: center; color: var(--sub); }
+  #empty { display: block; border: 2px dashed #6b7389; cursor: pointer; touch-action: manipulation; border-radius: 12px; padding: 36px 20px; text-align: center; color: var(--sub); }
   #empty strong { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }
+  #empty:active { background: var(--panel); }
   #grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  #grid button { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 8px; overflow: hidden;
+  #grid div { position: relative; aspect-ratio: 1; }
+  #grid .photo { display: block; position: relative; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 8px; overflow: hidden;
     background: var(--panel); color: var(--sub); font: 12px/1.4 system-ui, sans-serif; touch-action: manipulation; }
   #grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
   #grid .name { display: block; padding: 8px; overflow-wrap: anywhere; }
@@ -25,6 +27,11 @@
   #grid .sending .badge { display: block; background: #000c; color: #fff; }
   #grid .live { outline: 4px solid var(--accent); outline-offset: -4px; }
   #grid .live .badge { display: block; background: var(--accent); color: #221a00; }
+  /* 写真のタップと間違えないように、見た目の丸より広い範囲を × の当たり判定にする。 */
+  #grid .remove { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; border: 0;
+    background: none; touch-action: manipulation; }
+  #grid .remove::before { content: '×'; position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%;
+    background: #000b; color: #fff; font: 700 18px/26px system-ui, sans-serif; }
   button:focus-visible, summary:focus-visible, input:focus-visible + label { outline: 3px solid #fff; outline-offset: 2px; }
   footer { position: fixed; inset: auto 0 0 0; background: var(--bg); border-top: 1px solid #3a4051;
     padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); }
@@ -50,11 +57,12 @@
 <h1>タップした写真が TV に映ります</h1>
 <p class="sub">選んだ写真はこのスマホの中に並ぶだけです。タップするまで TV には送られません。</p>
 <label class="name-field">TV に出す名前<input id="name" maxlength="20" autocomplete="nickname" enterkeyhint="done" placeholder="例: みき"></label>
-<div id="empty"><strong>見せたい写真をまとめて選んでおけます</strong>あとから追加もできます</div>
+<label id="empty" for="files"><strong>見せたい写真をまとめて選んでおけます</strong>ここをタップして選びます<br>あとから追加もできます</label>
 <div id="grid"></div>
 <details id="app" hidden>
   <summary>よく使う方へ: Android アプリもあります</summary>
   <p>アプリがなくても、このページだけで写真を映せます。アプリを入れると、次からは QR コードを読まずに使えます。</p>
+  <p>アプリは家の中の TV から直接受け取ります。その通信が暗号化されていないので、途中で「安全にダウンロードできません」と出ることがあります。そのときは「保存」を押してください。</p>
   <div><a id="install">アプリを入れる</a><a id="open">アプリで開く</a></div>
   <p id="app-note" role="status" hidden></p>
 </details>
@@ -63,7 +71,7 @@
   <div class="actions">
     <button id="clear" type="button" hidden>TV から消す</button>
     <input id="files" type="file" accept="image/*" multiple>
-    <label for="files">写真を選ぶ</label>
+    <label id="pick" for="files">写真を選ぶ</label>
   </div>
 </footer>
 <script>
@@ -209,9 +217,10 @@ async function send(item) {
   const next = queued;
   queued = null;
   if (next) send(next);
+  else if (live && !live.isConnected) clearTv();  // 送っている間に一覧から外された
 }
 
-$('clear').addEventListener('click', async () => {
+async function clearTv() {
   notice = null;
   queued = null;
   version++;
@@ -220,37 +229,65 @@ $('clear').addEventListener('click', async () => {
     version++;
     applyStatus(status);
   } catch (error) {
-    notice = '消せませんでした。' + explain(error);
+    notice = 'TV から消せませんでした。' + explain(error);
     say(notice, true);
   }
-});
+}
+$('clear').addEventListener('click', clearTv);
+
+/** 写真があるかどうかに合わせて、案内の枠とボタンの文言を変える。 */
+function refresh() {
+  const any = $('grid').children.length > 0;
+  $('empty').hidden = any;
+  $('pick').textContent = any ? '写真を追加' : '写真を選ぶ';
+}
+
+function remove(item) {
+  const image = item.button.querySelector('img');
+  item.cell.remove();
+  if (image) URL.revokeObjectURL(image.src);
+  if (queued === item) queued = null;
+  // 送信中なら、終わったときに send が片づける。
+  if (live === item.button && !sending) clearTv();
+  refresh();
+}
 
 $('files').addEventListener('change', async event => {
   const files = [...event.target.files];
   event.target.value = '';
-  if (files.length) $('empty').hidden = true;
+  if (!files.length) return;
   const items = files.map(file => {
+    const cell = document.createElement('div');
     const button = document.createElement('button');
+    const cross = document.createElement('button');
     const name = document.createElement('span');
     const badge = document.createElement('span');
-    button.type = 'button';
+    button.type = cross.type = 'button';
+    button.className = 'photo';
     button.setAttribute('aria-label', `${file.name} を TV に映す`);
+    cross.className = 'remove';
+    cross.setAttribute('aria-label', `${file.name} を一覧から外す`);
     name.className = 'name';
     name.textContent = file.name;
     badge.className = 'badge';
     button.append(name, badge);
-    const item = { file, button };
+    cell.append(button, cross);
+    const item = { file, cell, button };
     button.addEventListener('click', () => send(item));
+    cross.addEventListener('click', () => remove(item));
     return item;
   });
-  $('grid').prepend(...items.map(item => item.button));
-  if (files.length) document.querySelector('label[for=files]').textContent = '写真を追加';
+  $('grid').prepend(...items.map(item => item.cell));
+  refresh();
   // 元の写真を何十枚も同時に開くとスマホのメモリが足りなくなるので、縮小版を 1 枚ずつ作る。
   for (const { file, button } of items) {
+    if (!button.isConnected) continue;  // 縮小版ができる前に外された
     try {
+      const thumb = await resize(file, THUMB, THUMB, 0.8);
+      if (!button.isConnected) continue;
       const image = new Image();
       image.alt = '';
-      image.src = URL.createObjectURL(await resize(file, THUMB, THUMB, 0.8));
+      image.src = URL.createObjectURL(thumb);
       button.querySelector('.name').replaceWith(image);
     } catch { /* 開けない形式はファイル名のまま並べる */ }
   }
