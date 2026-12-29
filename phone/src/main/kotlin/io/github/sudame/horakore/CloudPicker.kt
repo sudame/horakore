@@ -1,7 +1,6 @@
 package io.github.sudame.horakore
 
 import android.content.res.Configuration
-import android.net.Uri
 import android.os.Build
 import android.os.ext.SdkExtensions
 import android.util.Log
@@ -16,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,7 +30,8 @@ fun canEmbedPicker(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPS
 
 /**
  * Android の写真選択画面。Google フォトとつながっていれば、本体から消した写真も並ぶ。
- * 本来は何枚も選ぶための画面なので、TV に映っている 1 枚だけに印が残るように、ほかの印を外していく。
+ * 本来は何枚も選ぶための画面で、印が付いている間は「Done」の帯が出る。タップしただけで TV に送るので、
+ * 写真を読み終えたらすぐ印を外し、帯を閉じる。
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 15)
@@ -66,26 +65,20 @@ private const val MAX_ATTEMPTS = 3
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 15)
 @Composable
 private fun PickerSession(model: PhoneViewModel, onError: (Throwable) -> Unit) {
-    // 「Done」で印だけを外した写真。TV には映したままにする。
-    var unmarked by remember { mutableStateOf<Uri?>(null) }
+    // 外した印は state.selectedMedia に残り続ける。同じ写真をまたタップしたときにも印を外すための番号。
+    var taps by remember { mutableIntStateOf(0) }
     val state = rememberEmbeddedPhotoPickerState(
         initialExpandedValue = true,
-        initialMediaSelection = remember { setOfNotNull(model.live) },
         onError = onError,
         onUriPermissionGranted = { uris ->
-            uris.lastOrNull()?.let {
-                unmarked = null
-                model.send(it)
-            }
+            taps++
+            uris.lastOrNull()?.let(model::send)
         },
-        onSelectionComplete = { unmarked = model.live },
-        // 印の付いた写真をもう一度タップすると印が外れるので、TV からも消す。
-        onUriPermissionRevoked = { uris -> if (model.live in uris) model.clear() },
     )
 
-    // 印を外すと写真を読めなくなるので、送り終わるまでは外さない。
-    val inUse = setOfNotNull(model.live.takeIf { it != unmarked }, model.sending, model.queued)
-    LaunchedEffect(inUse, state.selectedMedia, state.surfacePackage) {
+    // 印を外すと写真を読めなくなるので、読み終わるまでは外さない。
+    val inUse = setOfNotNull(model.reading, model.queued)
+    LaunchedEffect(taps, inUse, state.selectedMedia, state.surfacePackage) {
         val stale = state.selectedMedia - inUse
         if (state.surfacePackage != null && stale.isNotEmpty()) {
             try {
@@ -111,7 +104,7 @@ private fun PickerSession(model: PhoneViewModel, onError: (Throwable) -> Unit) {
 private fun canHideSelectionBar(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
     SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 23
 
-/** 選んだ枚数と「Done」の帯を隠す。タップしただけで送るので要らない。 */
+/** 「Done」の帯を最初から出さない。 */
 @RequiresExtension(extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, version = 23)
 private fun EmbeddedPhotoPickerFeatureInfo.Builder.hideSelectionBar() {
     setEmbeddedUiCustomizationParams(

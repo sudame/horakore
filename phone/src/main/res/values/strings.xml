@@ -10,6 +10,7 @@
     <string name="connecting">TV につないでいます</string>
     <string name="connected">TV に接続中</string>
     <string name="connected_people">TV に接続中(スマホ %1$d 台)</string>
+    <string name="showing">選んだ写真を TV に表示中</string>
     <string name="unreachable">TV を探しています。同じ Wi-Fi にいるか、TV で「ほらこれ」が開いているか確かめてください</string>
     <string name="sending">TV に送っています</string>
 

@@ -56,6 +56,10 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     var sending by mutableStateOf<Uri?>(null)
         private set
 
+    /** ファイルを読んでいる途中の写真。読み終わるまで、読む許可を手放してはいけない。 */
+    var reading by mutableStateOf<Uri?>(null)
+        private set
+
     /** 失敗のお知らせ。次の操作まで出しておく。 */
     @get:StringRes
     var notice by mutableStateOf<Int?>(null)
@@ -198,13 +202,22 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         }
         version++
         sending = uri
+        reading = uri
         viewModelScope.launch {
-            val jpeg = withContext(Dispatchers.IO) {
+            val image = withContext(Dispatchers.IO) {
                 try {
-                    toJpeg(getApplication<Application>().contentResolver, uri)
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 } catch (_: IOException) {
                     null
                 } catch (_: SecurityException) {
+                    null
+                }
+            }
+            reading = null
+            val jpeg = withContext(Dispatchers.Default) {
+                try {
+                    image?.let(::toJpeg)
+                } catch (_: IOException) {
                     null
                 }
             }

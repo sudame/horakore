@@ -243,6 +243,7 @@ private fun BottomBar(model: PhoneViewModel) {
     val message = when {
         notice != null -> stringResource(notice)
         model.sending != null -> stringResource(R.string.sending)
+        connection is Connection.Connected && model.live != null -> stringResource(R.string.showing)
         connection is Connection.Connected ->
             if (connection.people > 1) stringResource(R.string.connected_people, connection.people)
             else stringResource(R.string.connected)
