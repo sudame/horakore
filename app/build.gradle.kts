@@ -69,5 +69,10 @@ dependencies {
     implementation(libs.nanohttpd)
     implementation(libs.zxing.core)
 
+    constraints {
+        // Media3 が使う版には脆弱性がある。Media3 が直った版を使うようになったら消してよい
+        implementation(libs.patched.guava.android)
+    }
+
     testImplementation(libs.junit)
 }

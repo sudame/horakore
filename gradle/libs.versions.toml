@@ -10,6 +10,14 @@ tvMaterial = "1.1.0"
 nanohttpd = "2.3.1"
 zxing = "3.6.0"
 junit = "4.13.2"
+# ここから下は、間接の依存を脆弱性の直った版まで上げるためのもの。直接は使わない
+guavaAndroid = "33.7.2-android"
+guavaJre = "33.7.2-jre"
+bouncycastle = "1.85"
+commonsLang3 = "3.18.0"
+httpclient = "4.5.14"
+jdom2 = "2.0.6.1"
+jose4j = "0.9.6"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
@@ -26,6 +34,28 @@ androidx-tv-material = { module = "androidx.tv:tv-material", version.ref = "tvMa
 junit = { module = "junit:junit", version.ref = "junit" }
 nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+patched-guava-android = { module = "com.google.guava:guava", version.ref = "guavaAndroid" }
+patched-guava-jre = { module = "com.google.guava:guava", version.ref = "guavaJre" }
+patched-bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
+patched-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+patched-bcutil = { module = "org.bouncycastle:bcutil-jdk18on", version.ref = "bouncycastle" }
+patched-commons-lang3 = { module = "org.apache.commons:commons-lang3", version.ref = "commonsLang3" }
+patched-httpclient = { module = "org.apache.httpcomponents:httpclient", version.ref = "httpclient" }
+patched-jdom2 = { module = "org.jdom:jdom2", version.ref = "jdom2" }
+patched-jose4j = { module = "org.bitbucket.b_c:jose4j", version.ref = "jose4j" }
+
+[bundles]
+# Android Gradle Plugin と Android Lint が使うもの。アプリには入らない
+patched-build-tools = [
+    "patched-guava-jre",
+    "patched-bcpkix",
+    "patched-bcprov",
+    "patched-bcutil",
+    "patched-commons-lang3",
+    "patched-httpclient",
+    "patched-jdom2",
+    "patched-jose4j",
+]
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
