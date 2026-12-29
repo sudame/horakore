@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,8 +41,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +59,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -242,7 +246,9 @@ private fun BottomBar(model: PhoneViewModel) {
     val connection = model.connection
     val message = when {
         notice != null -> stringResource(notice)
-        model.sending != null -> stringResource(R.string.sending)
+        model.sending != null && model.progress != null -> stringResource(R.string.converting_progress, model.progress ?: 0)
+        model.sending != null -> stringResource(model.step ?: R.string.sending)
+        connection is Connection.Connected && model.playback != null -> stringResource(R.string.showing_video)
         connection is Connection.Connected && model.live != null -> stringResource(R.string.showing)
         connection is Connection.Connected ->
             if (connection.people > 1) stringResource(R.string.connected_people, connection.people)
@@ -259,12 +265,18 @@ private fun BottomBar(model: PhoneViewModel) {
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
+            model.playback?.let { VideoControls(model, it) }
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!usesPicker(model)) {
                     OutlinedButton(
-                        { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                        { pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo)) },
                         Modifier.weight(1f),
                     ) { Text(stringResource(R.string.pick), maxLines = 1) }
+                }
+                if (model.sending != null && model.step != null) {
+                    OutlinedButton(model::cancelSending, Modifier.weight(1f)) {
+                        Text(stringResource(R.string.cancel), maxLines = 1)
+                    }
                 }
                 if (model.live != null) {
                     Button(model::clear, Modifier.weight(1f)) { Text(stringResource(R.string.clear), maxLines = 1) }
@@ -273,6 +285,46 @@ private fun BottomBar(model: PhoneViewModel) {
         }
     }
 }
+
+@Composable
+private fun VideoControls(model: PhoneViewModel, playback: Playback) {
+    // つまみを動かしている間は、TV から届く再生位置で引き戻さない。
+    var dragging by remember { mutableStateOf(false) }
+    var target by remember { mutableFloatStateOf(0f) }
+    val position = if (dragging) target.toLong() else playback.position
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(clock(position), style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = position.toFloat(),
+            onValueChange = {
+                dragging = true
+                target = it
+            },
+            modifier = Modifier.weight(1f),
+            enabled = playback.duration > 0,
+            valueRange = 0f..playback.duration.coerceAtLeast(1).toFloat(),
+            onValueChangeFinished = {
+                model.seekTo(target.toLong())
+                dragging = false
+            },
+        )
+        Text(clock(playback.duration), style = MaterialTheme.typography.bodySmall)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton({ model.seekTo((playback.position - 10_000).coerceAtLeast(0)) }, Modifier.weight(1f)) {
+            Text(stringResource(R.string.back_10), maxLines = 1)
+        }
+        OutlinedButton({ if (playback.stopped) model.play() else model.pause() }, Modifier.weight(1f)) {
+            Text(stringResource(if (playback.stopped) R.string.play else R.string.pause), maxLines = 1)
+        }
+        OutlinedButton({ model.seekTo(playback.position + 10_000) }, Modifier.weight(1f)) {
+            Text(stringResource(R.string.forward_10), maxLines = 1)
+        }
+    }
+}
+
+private fun clock(millis: Long): String =
+    (millis / 1000).let { String.format(Locale.ROOT, "%d:%02d", it / 60, it % 60) }
 
 @Composable
 private fun PairingHelp() {

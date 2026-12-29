@@ -13,6 +13,7 @@ import org.junit.Test
 class PhotoServerTest {
     private var shown: ByteArray? = null
     private var shownName = ""
+    private var videoUrl = ""
     private var time = 0L
     private val screen = object : Screen {
         override fun show(image: ByteArray, name: String): Boolean {
@@ -26,8 +27,32 @@ class PhotoServerTest {
             shownName = name
         }
 
+        override fun canPlay(video: Video) = video.width <= 1920
+
+        override fun play(url: String, name: String) {
+            shown = null
+            shownName = name
+            videoUrl = url
+            playback = Playback(PlayState.Playing, 0, 60_000)
+        }
+
+        override var playback: Playback? = null
+
+        override fun resume() {
+            playback = playback?.copy(state = PlayState.Playing)
+        }
+
+        override fun pause() {
+            playback = playback?.copy(state = PlayState.Paused)
+        }
+
+        override fun seekTo(position: Long) {
+            playback = playback?.copy(position = position)
+        }
+
         override fun clear() {
             shown = null
+            playback = null
         }
     }
     private val server = PhotoServer(0, KEY, TOKEN, "<p>page</p>", ::apk, screen) { time }
@@ -106,6 +131,45 @@ class PhotoServerTest {
         assertEquals(405, request("GET", "/api/photo").first)
     }
 
+    @Test fun `動画は、送ったスマホ自身から受け取る`() {
+        val (code, body) = request("POST", "$VIDEO&host=8.8.8.8", body = "", name = "Miki")
+        assertEquals(200, code)
+        assertEquals(
+            """{"mine":true,"people":1,"video":{"state":"playing","position":0,"duration":60000}}""",
+            body,
+        )
+        assertEquals("http://127.0.0.1:5000/abcdefgh12345678", videoUrl)
+        assertEquals("Miki", shownName)
+        assertEquals("""{"mine":false,"people":2}""", request("GET", "/api/status", client = BOB).second)
+    }
+
+    @Test fun `再生できない動画では映っている写真を変えない`() {
+        request("POST", "/api/photo", body = "a")
+        assertEquals(415, request("POST", VIDEO.replace("1920", "3840"), client = BOB, body = "").first)
+        assertArrayEquals("a".toByteArray(), shown)
+        assertEquals("""{"mine":true,"people":2}""", request("GET", "/api/status").second)
+    }
+
+    @Test fun `動画の知らせが欠けていたり壊れていたりしたら断る`() {
+        for (bad in listOf("5000" to "0", "abcdefgh12345678" to "../photo", "video/avc" to "text/html", "1080" to "x")) {
+            assertEquals(bad.second, 400, request("POST", VIDEO.replace(bad.first, bad.second), body = "").first)
+        }
+        assertEquals(403, request("POST", VIDEO, key = "wrong", body = "").first)
+        assertEquals("", videoUrl)
+    }
+
+    @Test fun `動画を操作できるのは送ったスマホだけ`() {
+        request("POST", VIDEO, body = "")
+        request("POST", "/api/video/control?action=pause", client = BOB, body = "")
+        assertEquals(PlayState.Playing, screen.playback?.state)
+        request("POST", "/api/video/control?action=pause", body = "")
+        request("POST", "/api/video/control?action=seek&position=5000", body = "")
+        assertEquals(Playback(PlayState.Paused, 5_000, 60_000), screen.playback)
+        request("POST", "/api/video/control?action=play", body = "")
+        assertEquals(PlayState.Playing, screen.playback?.state)
+        assertEquals(400, request("POST", "/api/video/control?action=seek", body = "").first)
+    }
+
     @Test fun `しばらく来ないスマホは数えない`() {
         request("GET", "/api/status")
         assertEquals(1, server.people())
@@ -139,6 +203,8 @@ class PhotoServerTest {
     private companion object {
         const val KEY = "testkey"
         const val TOKEN = "testtoken"
+        const val VIDEO =
+            "/api/video?port=5000&path=abcdefgh12345678&mime=video/avc&width=1920&height=1080&rate=30&profile=8"
         const val ALICE = "alice000"
         const val BOB = "bob00000"
     }

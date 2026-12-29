@@ -44,7 +44,14 @@ fun isPrivateIpv4(host: String): Boolean {
     return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
 }
 
-data class Status(val mine: Boolean, val people: Int)
+/** TV での動画の再生の様子。[position] と [duration] はミリ秒。[state] は TV アプリの PlayState を小文字にしたもの。 */
+data class Playback(val state: String, val position: Long, val duration: Long) {
+    val stopped get() = state == "paused" || state == "ended"
+    val failed get() = state == "failed"
+}
+
+/** [video] は、このスマホの動画が映っているときだけ入る。 */
+data class Status(val mine: Boolean, val people: Int, val video: Playback? = null)
 
 class HttpException(val code: Int) : IOException("HTTP $code")
 
@@ -61,7 +68,25 @@ class TvClient(private val clientId: String) {
 
     fun clear(tv: Tv, key: String, name: String): Status = status(request(tv, key, name, "DELETE", "/api/photo"))
 
-    private fun status(body: String) = json(body) { Status(getBoolean("mine"), getInt("people")) }
+    /** [stream] の動画を取りに来て再生するよう頼む。TV が再生できない形式なら 415 の [HttpException]。 */
+    fun play(tv: Tv, key: String, name: String, stream: VideoStream, info: VideoInfo): Status {
+        val query = buildString {
+            append("port=${stream.listeningPort}&path=${stream.path}")
+            append("&mime=${URLEncoder.encode(info.mime, "UTF-8")}&width=${info.width}&height=${info.height}")
+            info.rate?.let { append("&rate=$it") }
+            info.profile?.let { append("&profile=$it") }
+        }
+        return status(request(tv, key, name, "POST", "/api/video?$query", ByteArray(0)))
+    }
+
+    /** [action] は play、pause、seek のどれか。seek には [position] が要る。 */
+    fun control(tv: Tv, key: String, name: String, action: String, position: Long): Status =
+        status(request(tv, key, name, "POST", "/api/video/control?action=$action&position=$position", ByteArray(0)))
+
+    private fun status(body: String) = json(body) {
+        val video = optJSONObject("video")?.run { Playback(getString("state"), getLong("position"), getLong("duration")) }
+        Status(getBoolean("mine"), getInt("people"), video)
+    }
 
     private fun <T> json(body: String, read: JSONObject.() -> T): T = try {
         JSONObject(body).read()

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ほらこれ</string>
-    <string name="title">タップした写真が TV に映ります</string>
+    <string name="title">タップした写真や動画が TV に映ります</string>
     <string name="cancel">やめる</string>
     <string name="save">決める</string>
 
@@ -14,7 +14,21 @@
     <string name="unreachable">TV を探しています。同じ Wi-Fi にいるか、TV で「ほらこれ」が開いているか確かめてください</string>
     <string name="sending">TV に送っています</string>
 
-    <string name="error_unreadable">この写真は開けませんでした</string>
+    <string name="showing_video">選んだ動画を TV に表示中</string>
+    <string name="preparing_video">動画を準備しています</string>
+    <string name="converting">TV で再生できる形に変換しています</string>
+    <string name="converting_progress">TV で再生できる形に変換しています(%1$d%%)</string>
+    <string name="play">再生</string>
+    <string name="pause">一時停止</string>
+    <string name="back_10">10 秒戻す</string>
+    <string name="forward_10">10 秒進む</string>
+    <string name="video_channel">動画の表示</string>
+    <string name="video_notification">動画を TV に映しています</string>
+
+    <string name="error_convert">この動画は変換できませんでした</string>
+    <string name="error_video_format">この動画は TV で再生できませんでした</string>
+    <string name="error_old_tv">TV のアプリが古く、動画を映せません。TV のアプリを新しくしてください</string>
+    <string name="error_unreadable">開けませんでした。もう一度試すか、別のものを選んでください</string>
     <string name="error_format">この写真の形式は TV に映せませんでした</string>
     <string name="error_connection">TV に送れませんでした。もう一度タップしてください</string>
     <string name="error_clear">TV から消せませんでした。もう一度押してください</string>
@@ -32,7 +46,7 @@
     <string name="badge_sending">送信中</string>
     <string name="badge_live">TV に表示中</string>
     <string name="clear">TV から消す</string>
-    <string name="pick">ほかの写真を選ぶ</string>
+    <string name="pick">ほかの写真や動画</string>
     <string name="jump">年月で探す</string>
     <string name="latest">最新へ</string>
     <string name="year">%1$d年</string>

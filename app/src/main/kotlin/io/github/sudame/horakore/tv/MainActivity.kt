@@ -2,11 +2,13 @@ package io.github.sudame.horakore.tv
 
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.annotation.OptIn
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -16,7 +18,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,15 +40,22 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.compose.PlayerSurface
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<PhotoViewModel>()
+
+    /** リモコンで動画を操作した回数。変わるたびに、再生位置をしばらく出す。 */
+    private var presses by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,10 +64,27 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), shape = RectangleShape) {
-                    App(model)
+                    App(model, presses)
                 }
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (model.playback == null) return super.onKeyDown(keyCode, event)
+        val video = model.video
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
+                if (event.repeatCount == 0) video.toggle()
+            KeyEvent.KEYCODE_MEDIA_PLAY -> video.play()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> video.pause()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> video.seekBy(-SEEK_MILLIS)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> video.seekBy(SEEK_MILLIS)
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> Unit
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        presses++
+        return true
     }
 
     override fun onStart() {
@@ -66,11 +97,20 @@ class MainActivity : ComponentActivity() {
         // ホームに戻ったら写真を消し、受け取りも止める。
         if (!isChangingConfigurations) model.stop()
     }
+
+    private companion object {
+        const val SEEK_MILLIS = 10_000L
+    }
 }
 
 @Composable
-private fun App(model: PhotoViewModel) {
-    BackHandler(enabled = model.photo != null) { model.clearPhoto() }
+private fun App(model: PhotoViewModel, presses: Int) {
+    val playback = model.playback
+    BackHandler(enabled = model.photo != null || playback != null) { model.clearPhoto() }
+    if (playback != null) {
+        VideoScreen(model, playback, presses)
+        return
+    }
     Crossfade(model.photo, animationSpec = tween(400), label = "photo") { photo ->
         if (photo == null) WaitingScreen(model) else PhotoScreen(photo)
     }
@@ -144,6 +184,77 @@ private fun PhotoScreen(photo: Bitmap) {
         contentScale = ContentScale.Fit,
     )
 }
+
+/** 動画。送った人の名前、QR コード、再生位置は、見る邪魔にならないように、止まっているときと操作した直後だけ出す。 */
+@OptIn(UnstableApi::class)
+@Composable
+private fun VideoScreen(model: PhotoViewModel, playback: Playback, presses: Int) {
+    var recent by remember { mutableStateOf(false) }
+    LaunchedEffect(presses) {
+        if (presses == 0) return@LaunchedEffect
+        recent = true
+        delay(4_000)
+        recent = false
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+        val ratio = model.video.aspectRatio
+        model.video.player?.let { player ->
+            // 縦横比が分かるまでは画面いっぱいに置き、下の黒い幕で隠しておく。
+            PlayerSurface(player, if (ratio == null) Modifier.fillMaxSize() else Modifier.aspectRatio(ratio))
+        }
+        if (ratio == null) Box(Modifier.fillMaxSize().background(Color.Black))
+        val message = when (playback.state) {
+            PlayState.Loading -> if (ratio == null) R.string.video_loading else null
+            PlayState.Waiting -> R.string.video_waiting
+            PlayState.Failed -> R.string.video_failed
+            PlayState.Playing, PlayState.Paused, PlayState.Ended -> null
+        }
+        if (message != null) {
+            Text(
+                stringResource(message),
+                Modifier.background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp)).padding(16.dp),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        val stopped = playback.state == PlayState.Paused || playback.state == PlayState.Ended
+        if (recent || stopped || ratio == null) {
+            PhotoOverlay(model.senderName, model.url)
+            if (playback.duration > 0) {
+                PlaybackBar(playback, Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackBar(playback: Playback, modifier: Modifier) {
+    val label = when (playback.state) {
+        PlayState.Paused -> R.string.video_paused
+        PlayState.Ended -> R.string.video_ended
+        else -> R.string.video_playing
+    }
+    Column(
+        modifier
+            .fillMaxWidth(0.6f)
+            .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row {
+            Text(stringResource(label), Modifier.weight(1f), color = Color.White)
+            Text("${clock(playback.position)} / ${clock(playback.duration)}", color = Color.White)
+        }
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f))) {
+            val done = (playback.position.toFloat() / playback.duration).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+        }
+    }
+}
+
+private fun clock(millis: Long): String =
+    (millis / 1000).let { String.format(Locale.ROOT, "%d:%02d", it / 60, it % 60) }
 
 /** 写真の隅に常に出す、送った人の名前(左下)と QR コード(右下)。 */
 @Composable

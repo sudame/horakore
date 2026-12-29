@@ -93,7 +93,7 @@ private fun PickerSession(model: PhoneViewModel, onError: (Throwable) -> Unit) {
 
     val info = remember {
         EmbeddedPhotoPickerFeatureInfo.Builder()
-            .setMimeTypes(listOf("image/*"))
+            .setMimeTypes(listOf("image/*", "video/*"))
             .setThemeNightMode(Configuration.UI_MODE_NIGHT_YES)
             .setAccentColor(0xFFFFC857)
             .apply { if (canSelectSingle()) selectSingle() }
