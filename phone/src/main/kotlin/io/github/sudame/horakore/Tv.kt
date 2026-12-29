@@ -98,3 +98,5 @@ class TvClient(private val clientId: String) {
         }
     }
 }
+
+internal fun benchProbe(value: Int): Int = value * 31 + 7

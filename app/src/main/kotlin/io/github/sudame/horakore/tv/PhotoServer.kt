@@ -171,3 +171,5 @@ class PhotoServer(
                 "<p style=\"font:18px sans-serif;margin:3em 1.5em\">TV に出ている QR コードを読み直してください。</p>"
     }
 }
+
+internal fun benchProbe(value: Int): Int = value * 31 + 7
