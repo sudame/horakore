@@ -1,6 +1,12 @@
 # ほらこれ(horakore)
 
+![スマホでタップした犬の写真が、TV に大きく映っている。家族は Android アプリからもブラウザからも使え、写真も動画も家の外のサーバーには送られない](docs/readme/hero.webp)
+
 スマホで選んだ写真や動画だけを、Google TV に映すアプリです。スマホの画面を丸ごと映すわけではないので、ほかの写真を見られる心配がありません。家族や友だちが、それぞれのスマホから同時に使えます。
+
+写真も動画も、家の Wi-Fi の中でスマホから TV へ直接届きます。外のサーバーには送りません。
+
+![QR コードを読むだけで参加できる。映るのはタップした 1 枚だけ。Android アプリなら動画も TV の音で楽しめる](docs/readme/points.webp)
 
 | モジュール | 内容 | パッケージ名 |
 | --- | --- | --- |
@@ -82,3 +88,25 @@ mise run deploy
 PR を作るか更新すると、GitHub Actions がテスト(`test`)、Lint(`lint`)、デバッグビルド(`build-app` と `build-others`)を同時に実行します。対象は全モジュールです。全部が成功したときだけ `check` が成功します。`lint-workflows` は [arbitre](https://github.com/jdx/arbitre)(旧 jactionlint)でワークフローを検査します。手元では `mise run lint-workflows` で同じ検査ができます。
 
 失敗したときは、実行ページの Artifacts からレポートを取れます。配布の自動化(CD)はしていません。
+
+## 写真のクレジット
+
+この README の図には、次の方々が CC0 で公開している写真を、切り抜くなどして使っています。ありがとうございます。
+
+- 葉子: [コーギー](https://www.inaturalist.org/photos/101844340)、[丸太の猫](https://www.inaturalist.org/photos/117438481)
+- o2k: [水に入った犬(動画にも使用)](https://www.inaturalist.org/photos/102536062)、[走る犬](https://www.inaturalist.org/photos/102536032)、[ペンギン](https://www.inaturalist.org/photos/108375598)
+- Älven: [ソファの猫](https://www.inaturalist.org/photos/106654082)
+- Rafael Torres: [ひまわり](https://www.inaturalist.org/photos/33348101)
+- Marcus Tuah: [桜](https://www.inaturalist.org/photos/187254686)
+- Murielle Desrois: [庭の子猫](https://www.inaturalist.org/photos/24004066)
+- David Sankey: [桜と青空](https://www.inaturalist.org/photos/67880242)
+- Brendan: [丸まった猫](https://www.inaturalist.org/photos/160557910)
+- Jean-Paul Boerekamps: [ウミガメ](https://www.inaturalist.org/photos/168228254)
+- Andra Waagmeester: [鹿](https://www.inaturalist.org/photos/34605107)
+- Esteban Gastélum Leyva: [夕日の猫](https://www.inaturalist.org/photos/110293535)
+- dctphoto: [八重桜](https://www.inaturalist.org/photos/69929105)
+- Charlie Farrell: [子羊](https://www.inaturalist.org/photos/197484441)
+- Dale Knox: [ラッコ](https://www.inaturalist.org/photos/141595343)
+- Rachel Michetti: [コーヒー](https://github.com/scikit-image/scikit-image/blob/v0.22.0/skimage/data/coffee.png)(scikit-image のサンプル画像)
+
+コーヒー以外は [iNaturalist](https://www.inaturalist.org/) に投稿された写真です。ライセンスと名前は [iNaturalist Open Data](https://github.com/inaturalist/inaturalist-open-data) で確かめました。
