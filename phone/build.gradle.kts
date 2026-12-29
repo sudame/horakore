@@ -57,7 +57,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.media3.effect)
+    implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.photopicker.embedded.compose)
+    implementation(libs.nanohttpd)
 
     testImplementation(libs.junit)
 }

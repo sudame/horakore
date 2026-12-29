@@ -3,6 +3,8 @@ package io.github.sudame.horakore
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,8 +12,11 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlin.concurrent.thread
+import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -50,13 +55,36 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     var gallery by mutableStateOf<Gallery?>(null)
         private set
 
-    /** TV に映っている、このスマホの写真。 */
+    /** TV に映っている、このスマホの写真か動画。 */
     var live by mutableStateOf<Uri?>(null)
         private set
     var sending by mutableStateOf<Uri?>(null)
         private set
 
-    /** 最後に選ばれた写真。映すのに失敗したり、TV から消えたりしたら null に戻る。 */
+    /** 送る前にしていること。[progress] は変換の進み具合(0〜100)で、変換中でなければ null。 */
+    @get:StringRes
+    var step by mutableStateOf<Int?>(null)
+        private set
+    var progress by mutableStateOf<Int?>(null)
+        private set
+
+    /** TV に映っている、このスマホの動画の様子。 */
+    var playback by mutableStateOf<Playback?>(null)
+        private set
+
+    /** TV に配っている動画。 */
+    private var stream: VideoStream? = null
+
+    /** [stream] は、変換したあとのものか。 */
+    private var converted = false
+    private var videoWatch: Job? = null
+
+    /** 準備している動画の数。乗り換えた瞬間は、やめた分の片付けと重なって 2 になる。 */
+    private var preparing = 0
+    private var keeping = false
+    private var lastPlaying = 0L
+
+    /** 最後に選ばれた写真か動画。映すのに失敗したり、TV から消えたりしたら null に戻る。 */
     var selected by mutableStateOf<Uri?>(null)
         private set
 
@@ -65,7 +93,7 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     var notice by mutableStateOf<Int?>(null)
         private set
 
-    /** 送信中にタップされた、次に送る写真(最後の 1 枚だけ)。 */
+    /** 送信中にタップされた、次に送る写真か動画(最後の 1 枚だけ)。 */
     private var queued: Uri? = null
     private var sendJob: Job? = null
 
@@ -167,7 +195,7 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refresh() {
         val tv = tv ?: return
         val token = token ?: return
-        if (sending != null) return
+        if (uploading) return
         val started = version
         try {
             val status = withContext(Dispatchers.IO) { client.status(tv, token, name) }
@@ -184,9 +212,23 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun apply(status: Status) {
         connection = Connection.Connected(status.people)
+        playback = status.video
         if (!status.mine) {
             live = null
+            closeVideo()
             if (sending == null) selected = null
+        }
+        if (status.video?.failed == true && sending == null) retryFailed()
+    }
+
+    /** TV が再生を始めてから、形式のせいで止まったとき。変換していなければ、変換してやり直す。 */
+    private fun retryFailed() {
+        val uri = live ?: return
+        if (converted) {
+            clear()
+            notice = R.string.error_video_format
+        } else {
+            send(uri, convertFirst = true)
         }
     }
 
@@ -194,8 +236,10 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         connection = if (error is HttpException && error.code == 403) Connection.NotPaired else Connection.Unreachable
     }
 
-    /** 写真を TV に映す。続けて呼ばれたら、まだ送り始めていない写真はやめて、最後の写真だけを映す。 */
-    fun send(uri: Uri) {
+    /** 写真か動画を TV に映す。続けて呼ばれたら、まだ送り始めていないものはやめて、最後のものだけを映す。 */
+    fun send(uri: Uri) = send(uri, convertFirst = false)
+
+    private fun send(uri: Uri, convertFirst: Boolean) {
         notice = null
         val tv = tv
         val token = token
@@ -212,35 +256,245 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
         sendJob?.cancel()
         version++
         sending = uri
+        step = null
+        progress = null
         sendJob = viewModelScope.launch {
-            val jpeg = coroutineScope {
-                // なぞって何枚も選ばれたときに、途中の写真を映さない。読み込みと並行して待つので、ほとんど遅れない。
-                launch { delay(SETTLE_MILLIS) }
-                prepare(uri)
-            }
-            uploading = true
-            if (jpeg == null) {
-                notice = R.string.error_unreadable
-            } else {
-                try {
-                    val status = withContext(Dispatchers.IO) { client.show(tv, token, name, jpeg) }
-                    live = uri
-                    apply(status)
-                } catch (e: IOException) {
-                    if (e is HttpException && e.code == 415) {
-                        notice = R.string.error_format
-                    } else {
-                        notice = R.string.error_connection
-                        disconnected(e)
-                    }
-                }
-            }
+            val problem = if (isVideo(uri)) sendVideo(tv, token, uri, convertFirst) else sendPhoto(tv, token, uri)
+            if (problem != null) notice = problem
+            step = null
+            progress = null
             version++
             sending = null
             uploading = false
             val next = queued
             queued = null
             if (next != null) send(next) else if (selected != live) selected = null
+        }
+    }
+
+    private suspend fun isVideo(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        getApplication<Application>().contentResolver.getType(uri)?.startsWith("video/") == true
+    }
+
+    /** 失敗したら、お知らせの文を返す。 */
+    private suspend fun sendPhoto(tv: Tv, token: String, uri: Uri): Int? {
+        val jpeg = coroutineScope {
+            // なぞって何枚も選ばれたときに、途中の写真を映さない。読み込みと並行して待つので、ほとんど遅れない。
+            launch { delay(SETTLE_MILLIS) }
+            prepare(uri)
+        }
+        startUpload()
+        if (jpeg == null) return R.string.error_unreadable
+        return try {
+            val status = withContext(Dispatchers.IO) { client.show(tv, token, name, jpeg) }
+            closeVideo()
+            live = uri
+            apply(status)
+            null
+        } catch (e: IOException) {
+            if (e is HttpException && e.code == 415) return R.string.error_format
+            disconnected(e)
+            R.string.error_connection
+        }
+    }
+
+    private fun startUpload() {
+        version++
+        uploading = true
+    }
+
+    /**
+     * 動画を配り始めて、TV に再生を頼む。TV が再生できない形式なら、変換してから頼み直す。
+     * [convertFirst] は、一度頼んでだめだった動画のとき。失敗したら、お知らせの文を返す。
+     */
+    private suspend fun sendVideo(tv: Tv, token: String, uri: Uri, convertFirst: Boolean): Int? {
+        val app = getApplication<Application>()
+        val folder = File(app.cacheDir, "video")
+        val copy = File(folder, "${UUID.randomUUID()}.copy")
+        val unfinished = File(folder, "${UUID.randomUUID()}.part")
+        preparing++
+        try {
+            delay(SETTLE_MILLIS)
+            step = R.string.preparing_video
+            updateKeeper()
+            withContext(Dispatchers.IO) { folder.mkdirs() }
+            val source = openVideo(app.contentResolver, uri, copy)
+            val size = source.size
+            val info = try {
+                withContext(Dispatchers.IO) { inspect(source) }
+            } catch (e: Exception) {
+                source.close()
+                throw e
+            }
+            if (convertFirst) source.close() else if (offer(tv, token, uri, source, info, false)) return null
+            // 頼んでいる間に、消されたり、別のものが選ばれたりした。
+            if (selected != uri) return null
+
+            step = R.string.converting
+            val result = File(folder, "${UUID.nameUUIDFromBytes("$uri $size".toByteArray())}.mp4")
+            if (!result.exists()) {
+                val input = if (copy.exists()) Uri.fromFile(copy) else uri
+                try {
+                    convert(app, input, info, unfinished) { progress = it }
+                } catch (e: IOException) {
+                    Log.w(TAG, "$info を変換できない", e)
+                    return R.string.error_convert
+                }
+                withContext(Dispatchers.IO) {
+                    unfinished.renameTo(result)
+                    trim(folder)
+                }
+            }
+            progress = null
+            step = R.string.preparing_video
+            val (ready, readyInfo) = withContext(Dispatchers.IO) { openFile(result).let { it to inspect(it) } }
+            return if (offer(tv, token, uri, ready, readyInfo, true)) null else R.string.error_video_format
+        } catch (e: HttpException) {
+            // 動画を知らない古い TV アプリは 404 を返す。
+            if (e.code == 404) return R.string.error_old_tv
+            disconnected(e)
+            return R.string.error_connection
+        } catch (e: ConnectionException) {
+            disconnected(e)
+            return R.string.error_connection
+        } catch (e: IOException) {
+            Log.w(TAG, "動画を開けない", e)
+            return R.string.error_unreadable
+        } catch (e: SecurityException) {
+            Log.w(TAG, "動画を開けない", e)
+            return R.string.error_unreadable
+        } finally {
+            // 配っている途中でも、開いてあるファイルは消しても読める。
+            copy.delete()
+            unfinished.delete()
+            preparing--
+            updateKeeper()
+        }
+    }
+
+    private class ConnectionException(cause: IOException) : IOException(cause)
+
+    /** [source] を配って再生を頼む。形式を理由に断られたら false。 */
+    private suspend fun offer(
+        tv: Tv,
+        token: String,
+        uri: Uri,
+        source: FileSource,
+        info: VideoInfo,
+        converted: Boolean,
+    ): Boolean {
+        val next = VideoStream(source, info.mime, tv.host)
+        var accepted = false
+        try {
+            startUpload()
+            val status = withContext(Dispatchers.IO) {
+                next.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true)
+                client.play(tv, token, name, next, info)
+            }
+            accepted = true
+            closeVideo()
+            stream = next
+            this.converted = converted
+            live = uri
+            lastPlaying = SystemClock.elapsedRealtime()
+            apply(status)
+            watchVideo()
+            return true
+        } catch (e: HttpException) {
+            if (e.code != 415) throw e
+            uploading = false
+            return false
+        } catch (e: IOException) {
+            throw ConnectionException(e)
+        } finally {
+            if (!accepted) thread { next.close() }
+        }
+    }
+
+    /** 変換した動画は、もう一度映すときのために、新しいものだけ残す。 */
+    private fun trim(folder: File) {
+        val files = folder.listFiles { file -> file.extension == "mp4" }.orEmpty()
+        files.sortedByDescending(File::lastModified).drop(KEPT_VIDEOS).forEach(File::delete)
+    }
+
+    /** 動画を配っている間は、画面が見えていなくても TV の様子を確かめる。 */
+    private fun watchVideo() {
+        videoWatch?.cancel()
+        videoWatch = viewModelScope.launch {
+            while (stream != null) {
+                delay(1_000)
+                refresh()
+                if (connection is Connection.Connected && playback?.stopped == false) {
+                    lastPlaying = SystemClock.elapsedRealtime()
+                }
+                updateKeeper()
+            }
+        }
+    }
+
+    private fun closeVideo() {
+        val old = stream ?: return
+        stream = null
+        playback = null
+        thread { old.close() }
+        updateKeeper()
+    }
+
+    /** 止めたまま忘れられた動画のために、電池を使い続けない。 */
+    private fun updateKeeper() {
+        val idle = SystemClock.elapsedRealtime() - lastPlaying > IDLE_MILLIS
+        val needed = preparing > 0 || (stream != null && !idle)
+        if (needed && !keeping) {
+            keeping = VideoKeeper.start(getApplication())
+        } else if (!needed && keeping) {
+            VideoKeeper.stop(getApplication())
+            keeping = false
+        }
+    }
+
+    fun play() = control("play")
+
+    fun pause() = control("pause")
+
+    fun seekTo(position: Long) = control("seek", position)
+
+    private fun control(action: String, position: Long = 0) {
+        val tv = tv ?: return
+        val token = token ?: return
+        version++
+        val started = version
+        viewModelScope.launch {
+            try {
+                val status = withContext(Dispatchers.IO) { client.control(tv, token, name, action, position) }
+                if (started == version) apply(status)
+            } catch (e: IOException) {
+                if (started == version) disconnected(e)
+            }
+        }
+    }
+
+    /** 準備や変換をやめる。TV に映っているものは変えない。 */
+    fun cancelSending() {
+        if (sending == null || uploading) return
+        sendJob?.cancel()
+        version++
+        sending = null
+        selected = live
+    }
+
+    override fun onCleared() {
+        val tv = tv
+        val token = token
+        val old = stream ?: return
+        stream = null
+        VideoKeeper.stop(getApplication())
+        thread {
+            try {
+                if (tv != null && token != null) client.clear(tv, token, name)
+            } catch (e: IOException) {
+                Log.w(TAG, "TV から消せない", e)
+            }
+            old.close()
         }
     }
 
@@ -300,5 +554,8 @@ class PhoneViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val FIRST_BATCH = 100
         const val SETTLE_MILLIS = 250L
+        const val KEPT_VIDEOS = 3
+        const val IDLE_MILLIS = 10 * 60 * 1000L
+        const val TAG = "PhoneViewModel"
     }
 }

@@ -9,21 +9,33 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.net.Inet4Address
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 
-/** 写真はここ(メモリ)にだけ置く。画面を離れると [stop] で消える。 */
+/** 写真も動画の先読みも、ここ(メモリ)にだけ置く。画面を離れると [stop] で消える。 */
 class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
     var photo by mutableStateOf<Bitmap?>(null)
         private set
+
+    /** 映っている動画の様子。動画が映っていなければ null。写真とは同時に映さない。 */
+    override var playback by mutableStateOf<Playback?>(null)
+        private set
+    private val playbackLock = Any()
+    val video = VideoPlayer(app, viewModelScope, onChange = ::report, onLost = ::clearPhoto)
+
+    /** HTTP のスレッドから、プレーヤーを頼んだ順に動かす。 */
+    private val main = Handler(Looper.getMainLooper())
 
     /** 映っている写真を送った人の名前。設定していなければ空。 */
     var senderName by mutableStateOf("")
@@ -141,9 +153,39 @@ class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
             Log.w(TAG, "画像として読めない", e)
             return false
         }
+        closeVideo()
         photo = decoded
         senderName = name
         return true
+    }
+
+    override fun canPlay(video: Video) = canDecode(video).also { Log.i(TAG, "$video をそのまま再生: $it") }
+
+    override fun play(url: String, name: String) {
+        synchronized(playbackLock) { playback = Playback(PlayState.Loading, 0, 0) }
+        photo = null
+        senderName = name
+        main.post { video.open(url) }
+    }
+
+    private fun closeVideo() {
+        synchronized(playbackLock) { playback = null }
+        main.post(video::close)
+    }
+
+    /** HTTP のスレッドが消したあと、プレーヤーが閉じる前に届いた様子で、動画を映し直さない。 */
+    private fun report(next: Playback) = synchronized(playbackLock) { if (playback != null) playback = next }
+
+    override fun resume() {
+        main.post(video::play)
+    }
+
+    override fun pause() {
+        main.post(video::pause)
+    }
+
+    override fun seekTo(position: Long) {
+        main.post { video.seekTo(position) }
     }
 
     override fun rename(name: String) {
@@ -151,6 +193,7 @@ class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
     }
 
     override fun clear() {
+        closeVideo()
         photo = null
         senderName = ""
     }

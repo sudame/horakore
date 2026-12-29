@@ -5,10 +5,16 @@
     <string name="step_scan">1. 同じ Wi-Fi のスマホで QR コードを読む</string>
     <string name="step_pick">2. 見せたい写真を選んで、一覧に並べる</string>
     <string name="step_tap">3. タップした 1 枚だけが、ここに映る</string>
-    <string name="remote_help">映っている写真は、リモコンの戻るボタンで消せます</string>
+    <string name="remote_help">映っている写真や動画は、リモコンの戻るボタンで消せます</string>
     <string name="people">つながっているスマホ: %1$d 台</string>
     <string name="qr_description">スマホで開くための QR コード</string>
     <string name="photo_description">スマホから送られた写真</string>
+    <string name="video_loading">動画を読み込んでいます</string>
+    <string name="video_waiting">スマホとの接続を待っています</string>
+    <string name="video_failed">この動画は再生できませんでした</string>
+    <string name="video_playing">再生中</string>
+    <string name="video_paused">一時停止中(決定ボタンで再生)</string>
+    <string name="video_ended">おわり(決定ボタンでもう一度)</string>
     <string name="no_network">Wi-Fi につながっていません。\nTV を Wi-Fi につなぐと QR コードが出ます。</string>
     <string name="server_failed">写真の受け取りを始められませんでした。\nアプリを開き直してください。</string>
 </resources>

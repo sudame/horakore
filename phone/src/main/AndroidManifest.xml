@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
+    <!-- 動画を配っている間、画面を消しても動き続ける(VideoKeeper)。CHANGE_NETWORK_STATE は connectedDevice の条件。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- TV とは家のネットワークの中で、暗号化なしの HTTP で話す。 -->
     <application
         android:allowBackup="false"
@@ -32,5 +38,10 @@
                 <data android:scheme="horakore" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".VideoKeeper"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>
