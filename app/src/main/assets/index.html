@@ -17,12 +17,9 @@
   #empty { display: block; border: 2px dashed #6b7389; cursor: pointer; touch-action: manipulation; border-radius: 12px; padding: 36px 20px; text-align: center; color: var(--sub); }
   #empty strong { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }
   #empty:active { background: var(--panel); }
-  #tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: 8px;
-    color: var(--sub); font-size: 13px; }
-  #edit { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid #6b7389; border-radius: 10px;
-    background: transparent; color: var(--text); font: 14px system-ui, sans-serif; touch-action: manipulation; }
   #grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  #grid button { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 8px; overflow: hidden;
+  #grid div { position: relative; aspect-ratio: 1; }
+  #grid .photo { display: block; position: relative; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 8px; overflow: hidden;
     background: var(--panel); color: var(--sub); font: 12px/1.4 system-ui, sans-serif; touch-action: manipulation; }
   #grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
   #grid .name { display: block; padding: 8px; overflow-wrap: anywhere; }
@@ -30,8 +27,11 @@
   #grid .sending .badge { display: block; background: #000c; color: #fff; }
   #grid .live { outline: 4px solid var(--accent); outline-offset: -4px; }
   #grid .live .badge { display: block; background: var(--accent); color: #221a00; }
-  #grid.removing button::after { content: '×'; position: absolute; top: 6px; right: 6px; width: 28px; height: 28px;
-    border-radius: 50%; background: #fff; color: #14161c; font: 700 20px/28px system-ui, sans-serif; }
+  /* 写真のタップと間違えないように、見た目の丸より広い範囲を × の当たり判定にする。 */
+  #grid .remove { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; border: 0;
+    background: none; touch-action: manipulation; }
+  #grid .remove::before { content: '×'; position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%;
+    background: #000b; color: #fff; font: 700 18px/26px system-ui, sans-serif; }
   button:focus-visible, summary:focus-visible, input:focus-visible + label { outline: 3px solid #fff; outline-offset: 2px; }
   footer { position: fixed; inset: auto 0 0 0; background: var(--bg); border-top: 1px solid #3a4051;
     padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); }
@@ -58,7 +58,6 @@
 <p class="sub">選んだ写真はこのスマホの中に並ぶだけです。タップするまで TV には送られません。</p>
 <label class="name-field">TV に出す名前<input id="name" maxlength="20" autocomplete="nickname" enterkeyhint="done" placeholder="例: みき"></label>
 <label id="empty" for="files"><strong>見せたい写真をまとめて選んでおけます</strong>ここをタップして選びます<br>あとから追加もできます</label>
-<div id="tools" hidden><span id="tools-note" role="status"></span><button id="edit" type="button"></button></div>
 <div id="grid"></div>
 <details id="app" hidden>
   <summary>よく使う方へ: Android アプリもあります</summary>
@@ -236,37 +235,20 @@ async function clearTv() {
 }
 $('clear').addEventListener('click', clearTv);
 
-// TV に映すタップと間違えないように、一覧から外すのは「写真を外す」を押している間だけにする。
-let removing = false;
-function setRemoving(on) {
-  removing = on;
-  $('grid').classList.toggle('removing', on);
-  $('edit').textContent = on ? '完了' : '写真を外す';
-  $('tools-note').textContent = on ? '外す写真をタップしてください。スマホの写真は消えません' : '';
-  for (const button of $('grid').children) label(button);
-}
-$('edit').addEventListener('click', () => setRemoving(!removing));
-
-function label(button) {
-  button.setAttribute('aria-label', button.dataset.name + (removing ? ' を一覧から外す' : ' を TV に映す'));
-}
-
-/** 写真があるかどうかに合わせて、案内の枠と操作を出し分ける。 */
+/** 写真があるかどうかに合わせて、案内の枠とボタンの文言を変える。 */
 function refresh() {
   const any = $('grid').children.length > 0;
   $('empty').hidden = any;
-  $('tools').hidden = !any;
   $('pick').textContent = any ? '写真を追加' : '写真を選ぶ';
 }
 
 function remove(item) {
   const image = item.button.querySelector('img');
-  item.button.remove();
+  item.cell.remove();
   if (image) URL.revokeObjectURL(image.src);
   if (queued === item) queued = null;
   // 送信中なら、終わったときに send が片づける。
   if (live === item.button && !sending) clearTv();
-  if (!$('grid').children.length) setRemoving(false);
   refresh();
 }
 
@@ -275,21 +257,27 @@ $('files').addEventListener('change', async event => {
   event.target.value = '';
   if (!files.length) return;
   const items = files.map(file => {
+    const cell = document.createElement('div');
     const button = document.createElement('button');
+    const cross = document.createElement('button');
     const name = document.createElement('span');
     const badge = document.createElement('span');
-    button.type = 'button';
-    button.dataset.name = file.name;
+    button.type = cross.type = 'button';
+    button.className = 'photo';
+    button.setAttribute('aria-label', `${file.name} を TV に映す`);
+    cross.className = 'remove';
+    cross.setAttribute('aria-label', `${file.name} を一覧から外す`);
     name.className = 'name';
     name.textContent = file.name;
     badge.className = 'badge';
     button.append(name, badge);
-    const item = { file, button };
-    button.addEventListener('click', () => (removing ? remove(item) : send(item)));
+    cell.append(button, cross);
+    const item = { file, cell, button };
+    button.addEventListener('click', () => send(item));
+    cross.addEventListener('click', () => remove(item));
     return item;
   });
-  $('grid').prepend(...items.map(item => item.button));
-  setRemoving(false);
+  $('grid').prepend(...items.map(item => item.cell));
   refresh();
   // 元の写真を何十枚も同時に開くとスマホのメモリが足りなくなるので、縮小版を 1 枚ずつ作る。
   for (const { file, button } of items) {
