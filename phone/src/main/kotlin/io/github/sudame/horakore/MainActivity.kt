@@ -167,6 +167,7 @@ private fun App(model: PhoneViewModel) {
             LocalPhotos(model, access) { askPermission.launch(PERMISSIONS) }
         }
     }
+    ZoomScreen(model)
 }
 
 @ChecksSdkIntAtLeast(api = 15, extension = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -259,12 +260,16 @@ private fun BottomBar(model: PhoneViewModel) {
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(
-                message,
-                color = if (notice != null || connection == Connection.Unreachable) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    message,
+                    Modifier.weight(1f),
+                    color = if (notice != null || connection == Connection.Unreachable) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (model.canZoom) OutlinedButton(model::openZoom) { Text(stringResource(R.string.zoom)) }
+            }
             model.playback?.let { VideoControls(model, it) }
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!usesPicker(model)) {

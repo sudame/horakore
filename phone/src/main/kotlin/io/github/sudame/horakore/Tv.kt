@@ -50,8 +50,8 @@ data class Playback(val state: String, val position: Long, val duration: Long) {
     val failed get() = state == "failed"
 }
 
-/** [video] は、このスマホの動画が映っているときだけ入る。 */
-data class Status(val mine: Boolean, val people: Int, val video: Playback? = null)
+/** [photo] は TV が付けた写真の番号、[video] は再生の様子。それぞれ、このスマホの写真か動画が映っているときだけ入る。 */
+data class Status(val mine: Boolean, val people: Int, val photo: Int? = null, val video: Playback? = null)
 
 class HttpException(val code: Int) : IOException("HTTP $code")
 
@@ -65,6 +65,18 @@ class TvClient(private val clientId: String) {
 
     fun show(tv: Tv, key: String, name: String, jpeg: ByteArray): Status =
         status(request(tv, key, name, "POST", "/api/photo", jpeg))
+
+    /** 映っている写真 [photo] を、拡大しても粗くならない細かい画像に差し替える。 */
+    fun refine(tv: Tv, key: String, name: String, photo: Int, jpeg: ByteArray): Status =
+        status(request(tv, key, name, "POST", "/api/photo/detail?photo=$photo", jpeg))
+
+    fun zoom(tv: Tv, key: String, name: String, photo: Int, zoom: Zoom): Status = status(
+        request(
+            tv, key, name, "POST",
+            "/api/photo/view?photo=$photo&scale=${zoom.scale}&x=${zoom.x}&y=${zoom.y}",
+            ByteArray(0),
+        ),
+    )
 
     fun clear(tv: Tv, key: String, name: String): Status = status(request(tv, key, name, "DELETE", "/api/photo"))
 
@@ -85,7 +97,7 @@ class TvClient(private val clientId: String) {
 
     private fun status(body: String) = json(body) {
         val video = optJSONObject("video")?.run { Playback(getString("state"), getLong("position"), getLong("duration")) }
-        Status(getBoolean("mine"), getInt("people"), video)
+        Status(getBoolean("mine"), getInt("people"), if (has("photo")) getInt("photo") else null, video)
     }
 
     private fun <T> json(body: String, read: JSONObject.() -> T): T = try {

@@ -1,6 +1,5 @@
 package io.github.sudame.horakore.tv
 
-import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -10,6 +9,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -115,7 +118,8 @@ private fun App(model: PhotoViewModel, presses: Int) {
         if (photo == null) WaitingScreen(model) else PhotoScreen(photo)
     }
     // 写真の切り替え中に重なって薄くならないように、Crossfade の外に置く。
-    if (model.photo != null) {
+    // 拡大している間は、見たいところに重ならないように出さない。
+    if (model.photo?.zoom?.scale == 1f) {
         Box(Modifier.fillMaxSize()) { PhotoOverlay(model.senderName, model.url) }
     }
 }
@@ -176,13 +180,34 @@ private fun WaitingScreen(model: PhotoViewModel) {
 }
 
 @Composable
-private fun PhotoScreen(photo: Bitmap) {
-    Image(
-        photo.asImageBitmap(),
-        contentDescription = stringResource(R.string.photo_description),
-        modifier = Modifier.fillMaxSize().background(Color.Black),
-        contentScale = ContentScale.Fit,
-    )
+private fun PhotoScreen(photo: ShownPhoto) {
+    val bitmap = photo.bitmap
+    // スマホからの知らせは飛び飛びに届くので、間をなめらかにつなぐ。
+    val scale by animateFloatAsState(photo.zoom.scale, FOLLOW, label = "scale")
+    val x by animateFloatAsState(photo.zoom.x, FOLLOW, label = "x")
+    val y by animateFloatAsState(photo.zoom.y, FOLLOW, label = "y")
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Image(
+            bitmap.asImageBitmap(),
+            contentDescription = stringResource(R.string.photo_description),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val fit = minOf(size.width / bitmap.width, size.height / bitmap.height)
+                scaleX = scale
+                scaleY = scale
+                translationX = shift(x, bitmap.width * fit * scale, size.width)
+                translationY = shift(y, bitmap.height * fit * scale, size.height)
+            },
+            contentScale = ContentScale.Fit,
+        )
+    }
+}
+
+private val FOLLOW = spring<Float>(stiffness = Spring.StiffnessMedium)
+
+/** 長さ [photo] の写真の [center](0〜1)を、長さ [screen] の画面の中央に置くためのずれ。写真の外側の余白が見えない範囲に収める。 */
+private fun shift(center: Float, photo: Float, screen: Float): Float {
+    val limit = ((photo - screen) / 2).coerceAtLeast(0f)
+    return ((0.5f - center) * photo).coerceIn(-limit, limit)
 }
 
 /** 動画。送った人の名前、QR コード、再生位置は、見る邪魔にならないように、止まっているときと操作した直後だけ出す。 */

@@ -19,6 +19,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /** [time] は撮影日時(エポックミリ秒)。 */
 data class Photo(val id: Long, val time: Long) {
@@ -137,15 +138,25 @@ fun parseTaken(text: String?, offset: String?, zone: ZoneId): Long? = try {
 
 private val EXIF_TIME = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
 
-/** 画像ファイルの中身 [image] を、TV の画面に収まる大きさの JPEG にする。位置情報などの付加情報もここで落ちる。 */
-fun toJpeg(image: ByteArray): ByteArray {
-    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
-        val scale = minOf(1920f / info.size.width, 1080f / info.size.height, 1f)
+/** 画像ファイルの中身 [image] を、TV の画面に収まる大きさで開く。 */
+fun decodeForScreen(image: ByteArray): Bitmap =
+    decode(image) { width, height -> minOf(1920f / width, 1080f / height) }
+
+/** 拡大しても粗くならない大きさで開く。TV のメモリは小さいので、約 800 万画素までにする。 */
+fun decodeDetail(image: ByteArray): Bitmap =
+    decode(image) { width, height -> minOf(4096f / maxOf(width, height), sqrt(8_000_000f / (width.toFloat() * height))) }
+
+/** [scale] は、画像の幅と高さから縮小の割合を決める。1 を超えても拡大はしない。 */
+private fun decode(image: ByteArray, scale: (Int, Int) -> Float): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
+        val ratio = scale(info.size.width, info.size.height).coerceAtMost(1f)
         decoder.setTargetSize(
-            (info.size.width * scale).toInt().coerceAtLeast(1),
-            (info.size.height * scale).toInt().coerceAtLeast(1),
+            (info.size.width * ratio).toInt().coerceAtLeast(1),
+            (info.size.height * ratio).toInt().coerceAtLeast(1),
         )
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
-    return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
-}
+
+/** TV に送る JPEG にする。位置情報などの付加情報は入らない。 */
+fun Bitmap.toJpeg(): ByteArray =
+    ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()

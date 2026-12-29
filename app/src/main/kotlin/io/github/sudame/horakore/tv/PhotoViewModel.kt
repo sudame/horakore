@@ -22,10 +22,17 @@ import java.io.IOException
 import java.net.Inet4Address
 import java.nio.ByteBuffer
 import java.security.SecureRandom
+import kotlin.math.sqrt
+
+/** 映っている写真。拡大の様子は写真ごとに持つので、別の写真に替わると全体の表示から始まる。 */
+class ShownPhoto(bitmap: Bitmap) {
+    var bitmap by mutableStateOf(bitmap)
+    var zoom by mutableStateOf(Zoom.Whole)
+}
 
 /** 写真も動画の先読みも、ここ(メモリ)にだけ置く。画面を離れると [stop] で消える。 */
 class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
-    var photo by mutableStateOf<Bitmap?>(null)
+    var photo by mutableStateOf<ShownPhoto?>(null)
         private set
 
     /** 映っている動画の様子。動画が映っていなければ null。写真とは同時に映さない。 */
@@ -140,23 +147,37 @@ class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
     }
 
     override fun show(image: ByteArray, name: String): Boolean {
-        val decoded = try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
-                val (width, height) = info.size.run { width to height }
-                val scale = minOf(MAX_WIDTH / width, MAX_HEIGHT / height, 1f)
-                decoder.setTargetSize(
-                    (width * scale).toInt().coerceAtLeast(1),
-                    (height * scale).toInt().coerceAtLeast(1),
-                )
-            }
-        } catch (e: IOException) {
-            Log.w(TAG, "画像として読めない", e)
-            return false
-        }
+        val decoded = decode(image) { width, height -> minOf(MAX_WIDTH / width, MAX_HEIGHT / height) } ?: return false
         closeVideo()
-        photo = decoded
+        photo = ShownPhoto(decoded)
         senderName = name
         return true
+    }
+
+    override fun prepareDetail(image: ByteArray): (() -> Unit)? {
+        val decoded = decode(image) { width, height ->
+            minOf(DETAIL_SIDE / maxOf(width, height), sqrt(DETAIL_PIXELS / (width.toFloat() * height)))
+        } ?: return null
+        return { photo?.bitmap = decoded }
+    }
+
+    override fun zoom(zoom: Zoom) {
+        photo?.zoom = zoom
+    }
+
+    /** [scale] は、画像の幅と高さから縮小の割合を決める。1 を超えても拡大はしない。画像として読めなければ null。 */
+    private fun decode(image: ByteArray, scale: (Int, Int) -> Float): Bitmap? = try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
+            val (width, height) = info.size.run { width to height }
+            val ratio = scale(width, height).coerceAtMost(1f)
+            decoder.setTargetSize(
+                (width * ratio).toInt().coerceAtLeast(1),
+                (height * ratio).toInt().coerceAtLeast(1),
+            )
+        }
+    } catch (e: IOException) {
+        Log.w(TAG, "画像として読めない", e)
+        null
     }
 
     override fun canPlay(video: Video) = canDecode(video).also { Log.i(TAG, "$video をそのまま再生: $it") }
@@ -205,5 +226,9 @@ class PhotoViewModel(app: Application) : AndroidViewModel(app), Screen {
         const val KEY_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"
         const val MAX_WIDTH = 1920f
         const val MAX_HEIGHT = 1080f
+
+        // 拡大用の画像の上限。TV のメモリは小さいので、1 枚で約 32MB に抑える。
+        const val DETAIL_PIXELS = 8_000_000f
+        const val DETAIL_SIDE = 4096f
     }
 }

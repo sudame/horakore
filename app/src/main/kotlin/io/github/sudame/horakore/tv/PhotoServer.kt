@@ -15,10 +15,27 @@ enum class PlayState { Loading, Playing, Paused, Ended, Waiting, Failed }
 /** 再生の様子。[position] と [duration] はミリ秒で、長さが分かるまで [duration] は 0。 */
 data class Playback(val state: PlayState, val position: Long, val duration: Long)
 
+/** 写真の見せ方。[scale] は全体が収まる大きさの何倍か、[x] と [y] は画面の中央に置くところ(写真の左上が 0、右下が 1)。 */
+data class Zoom(val scale: Float, val x: Float, val y: Float) {
+    companion object {
+        const val MAX_SCALE = 8f
+        val Whole = Zoom(1f, 0.5f, 0.5f)
+    }
+}
+
 /** 写真や動画を映す側。HTTP のスレッドから呼ばれる。 */
 interface Screen {
     /** 映せたら true。画像として読めなければ false を返し、映っているものは変えない。 */
     fun show(image: ByteArray, name: String): Boolean
+
+    /**
+     * 映っている写真と同じ写真の、拡大しても粗くならない大きな画像を読む。画像として読めなければ null。
+     * 時間がかかるので、差し替えは返した関数が呼ばれたときに行う。
+     */
+    fun prepareDetail(image: ByteArray): (() -> Unit)?
+
+    /** 映っている写真を拡大する。別の写真を映すと、全体の表示に戻る。 */
+    fun zoom(zoom: Zoom)
 
     /** そのまま再生できそうな形式か。 */
     fun canPlay(video: Video): Boolean
@@ -55,6 +72,10 @@ class Apk(val stream: InputStream, val length: Long)
  * 動画は受け取らず、`POST /api/video` で知らされたスマホの配信口から、再生しながら取りに行く。
  * 再生できない形式なら 415 を返すので、スマホが変換してからもう一度知らせる。
  *
+ * 写真は画面に収まる大きさで受け取る。拡大するときは、スマホが `POST /api/photo/detail` で細かい画像を送り足し、
+ * `POST /api/photo/view` で見せるところを知らせる。どちらにも、返事の `photo` に入れた写真の番号を付けてもらい、
+ * もう替わった写真への知らせは無視する。
+ *
  * 写真を返す口は持たない。[key] は QR コードに入れる合言葉で、知らない相手の要求はすべて断る。
  *
  * スマホ用アプリは QR コードの合言葉で `POST /api/pair` を呼び、変わらない合言葉 [token] を受け取る。
@@ -74,6 +95,11 @@ class PhotoServer(
 
     /** いま映っている写真や動画を送ったスマホ。何も映っていなければ null。 */
     private var owner: String? = null
+
+    /** 最後に映した写真の番号。[photoShown] は、それがまだ映っているか。 */
+    private var photo = 0
+    private var photoShown = false
+    private val detailLock = Any()
     private var closed = false
 
     /** 最近ページを開いていたスマホの数。 */
@@ -86,6 +112,7 @@ class PhotoServer(
     /** TV 側の操作で写真を消す。 */
     fun clear() = synchronized(lock) {
         owner = null
+        photoShown = false
         screen.clear()
     }
 
@@ -139,6 +166,8 @@ class PhotoServer(
                 synchronized(lock) { if (owner == client) clear() }
                 status(client)
             }
+            path == "/api/photo/detail" && session.method == Method.POST -> receiveDetail(session, client)
+            path == "/api/photo/view" && session.method == Method.POST -> zoom(session, client)
             path == "/api/video" && session.method == Method.POST -> play(session, client, name)
             path == "/api/video/control" && session.method == Method.POST -> control(session, client)
             else -> error(Response.Status.METHOD_NOT_ALLOWED)
@@ -163,6 +192,7 @@ class PhotoServer(
             if (closed) return error(Response.Status.SERVICE_UNAVAILABLE)
             screen.play("http://${session.remoteIpAddress}:$port/$path", name)
             owner = client
+            photoShown = false
         }
         return status(client)
     }
@@ -181,25 +211,67 @@ class PhotoServer(
     }
 
     private fun receive(session: IHTTPSession, client: String, name: String): Response {
-        val length = session.headers["content-length"]?.toIntOrNull()
-        if (length == null || length <= 0) return error(Response.Status.BAD_REQUEST)
-        if (length > MAX_BYTES) return error(Response.Status.PAYLOAD_TOO_LARGE)
-        val image = ByteArray(length)
-        DataInputStream(session.inputStream).readFully(image)
+        val image = readImage(session) { return it }
         // 展開はメモリを使うので 1 枚ずつ行う。
         val shown = synchronized(lock) {
             if (closed) return error(Response.Status.SERVICE_UNAVAILABLE)
-            screen.show(image, name).also { if (it) owner = client }
+            screen.show(image, name).also {
+                if (it) {
+                    owner = client
+                    photo++
+                    photoShown = true
+                }
+            }
         }
         return if (shown) status(client) else error(Response.Status.UNSUPPORTED_MEDIA_TYPE)
     }
 
+    private fun receiveDetail(session: IHTTPSession, client: String): Response {
+        val number = photoNumber(session) ?: return error(Response.Status.BAD_REQUEST)
+        val image = readImage(session) { return it }
+        // 大きな画像の展開を待つ間も拡大の操作が届くように、[lock] の外で読む。
+        synchronized(detailLock) {
+            if (!synchronized(lock) { isShowing(client, number) }) return status(client)
+            val replace = screen.prepareDetail(image) ?: return error(Response.Status.UNSUPPORTED_MEDIA_TYPE)
+            synchronized(lock) { if (isShowing(client, number)) replace() }
+        }
+        return status(client)
+    }
+
+    /** 拡大できるのは、映っている写真を送ったスマホだけ。 */
+    private fun zoom(session: IHTTPSession, client: String): Response {
+        fun number(name: String, range: ClosedFloatingPointRange<Float>) =
+            session.parameters[name]?.firstOrNull()?.toFloatOrNull()?.takeIf { it in range }
+        val number = photoNumber(session)
+        val scale = number("scale", 1f..Zoom.MAX_SCALE)
+        val x = number("x", 0f..1f)
+        val y = number("y", 0f..1f)
+        if (number == null || scale == null || x == null || y == null) return error(Response.Status.BAD_REQUEST)
+        synchronized(lock) { if (isShowing(client, number)) screen.zoom(Zoom(scale, x, y)) }
+        return status(client)
+    }
+
+    private fun photoNumber(session: IHTTPSession) = session.parameters["photo"]?.firstOrNull()?.toIntOrNull()
+
+    private fun isShowing(client: String, number: Int) = photoShown && owner == client && photo == number
+
+    /** 本文を読む。大きすぎるなどで読まないときは、断りの返事を [refuse] に渡す。 */
+    private inline fun readImage(session: IHTTPSession, refuse: (Response) -> Nothing): ByteArray {
+        val length = session.headers["content-length"]?.toIntOrNull()
+        if (length == null || length <= 0) refuse(error(Response.Status.BAD_REQUEST))
+        if (length > MAX_BYTES) refuse(error(Response.Status.PAYLOAD_TOO_LARGE))
+        return ByteArray(length).also { DataInputStream(session.inputStream).readFully(it) }
+    }
+
     private fun status(client: String): Response {
-        val (mine, playback) = synchronized(lock) { (owner == client) to screen.playback }
+        val (mine, playback, number) = synchronized(lock) {
+            Triple(owner == client, screen.playback, photo.takeIf { photoShown })
+        }
+        val shown = if (!mine || number == null) "" else ""","photo":$number"""
         val video = if (!mine || playback == null) "" else playback.run {
             ""","video":{"state":"${state.name.lowercase()}","position":$position,"duration":$duration}"""
         }
-        return respond(Response.Status.OK, "application/json", """{"mine":$mine,"people":${people()}$video}""")
+        return respond(Response.Status.OK, "application/json", """{"mine":$mine,"people":${people()}$shown$video}""")
     }
 
     private fun displayName(header: String?): String {
@@ -230,7 +302,15 @@ class PhotoServer(
         const val MAX_NAME = 20
         private const val MAX_CLIENTS = 100
         private const val APK_TYPE = "application/vnd.android.package-archive"
-        private val API_PATHS = setOf("/api/status", "/api/photo", "/api/pair", "/api/video", "/api/video/control")
+        private val API_PATHS = setOf(
+            "/api/status",
+            "/api/photo",
+            "/api/photo/detail",
+            "/api/photo/view",
+            "/api/pair",
+            "/api/video",
+            "/api/video/control",
+        )
         private val VIDEO_PATH = Regex("[a-z0-9]{16,64}")
         private val VIDEO_TYPE = Regex("video/[a-zA-Z0-9.+-]{1,40}")
         private val CLIENT_ID = Regex("[a-z0-9]{8,40}")

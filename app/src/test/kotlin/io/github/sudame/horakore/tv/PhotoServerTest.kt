@@ -15,12 +15,25 @@ class PhotoServerTest {
     private var shownName = ""
     private var videoUrl = ""
     private var time = 0L
+    private var zoom = Zoom.Whole
+    private var whilePreparing: () -> Unit = {}
     private val screen = object : Screen {
         override fun show(image: ByteArray, name: String): Boolean {
             if (image.decodeToString() == "broken") return false
             shown = image
             shownName = name
+            zoom = Zoom.Whole
             return true
+        }
+
+        override fun prepareDetail(image: ByteArray): (() -> Unit)? {
+            if (image.decodeToString() == "broken") return null
+            whilePreparing()
+            return { shown = image }
+        }
+
+        override fun zoom(zoom: Zoom) {
+            this@PhotoServerTest.zoom = zoom
         }
 
         override fun rename(name: String) {
@@ -87,8 +100,8 @@ class PhotoServerTest {
     }
 
     @Test fun `最後に送られた写真を映す`() {
-        assertEquals(200 to """{"mine":true,"people":1}""", request("POST", "/api/photo", body = "a"))
-        assertEquals(200 to """{"mine":true,"people":2}""", request("POST", "/api/photo", client = BOB, body = "b"))
+        assertEquals(200 to """{"mine":true,"people":1,"photo":1}""", request("POST", "/api/photo", body = "a"))
+        assertEquals(200 to """{"mine":true,"people":2,"photo":2}""", request("POST", "/api/photo", client = BOB, body = "b"))
         assertArrayEquals("b".toByteArray(), shown)
         assertEquals("""{"mine":false,"people":2}""", request("GET", "/api/status").second)
     }
@@ -105,7 +118,7 @@ class PhotoServerTest {
         request("POST", "/api/photo", body = "a")
         assertEquals(415, request("POST", "/api/photo", client = BOB, body = "broken").first)
         assertArrayEquals("a".toByteArray(), shown)
-        assertEquals("""{"mine":true,"people":2}""", request("GET", "/api/status").second)
+        assertEquals("""{"mine":true,"people":2,"photo":1}""", request("GET", "/api/status").second)
     }
 
     @Test fun `送った人の名前を出し、あとから変えられる`() {
@@ -131,6 +144,50 @@ class PhotoServerTest {
         assertEquals(405, request("GET", "/api/photo").first)
     }
 
+    @Test fun `拡大できるのは、映っている写真を送ったスマホだけ`() {
+        request("POST", "/api/photo", body = "a")
+        request("POST", "$VIEW&photo=1", client = BOB, body = "")
+        assertEquals(Zoom.Whole, zoom)
+        assertEquals(200, request("POST", "$VIEW&photo=1", body = "").first)
+        assertEquals(Zoom(2f, 0.25f, 0.75f), zoom)
+    }
+
+    @Test fun `写真が替わったら、前の写真への拡大や細かい画像は無視する`() {
+        request("POST", "/api/photo", body = "a")
+        request("POST", "/api/photo", body = "b")
+        request("POST", "$VIEW&photo=1", body = "")
+        request("POST", "/api/photo/detail?photo=1", body = "a, large")
+        assertEquals(Zoom.Whole, zoom)
+        assertArrayEquals("b".toByteArray(), shown)
+        // 細かい画像を展開している間に替わったとき。
+        whilePreparing = { request("POST", "/api/photo", client = BOB, body = "c") }
+        request("POST", "/api/photo/detail?photo=2", body = "b, large")
+        assertArrayEquals("c".toByteArray(), shown)
+    }
+
+    @Test fun `細かい画像に差し替えても、拡大はそのまま`() {
+        request("POST", "/api/photo", body = "a")
+        request("POST", "$VIEW&photo=1", body = "")
+        assertEquals(
+            200 to """{"mine":true,"people":1,"photo":1}""",
+            request("POST", "/api/photo/detail?photo=1", body = "a, large"),
+        )
+        assertArrayEquals("a, large".toByteArray(), shown)
+        assertEquals(Zoom(2f, 0.25f, 0.75f), zoom)
+        assertEquals(415, request("POST", "/api/photo/detail?photo=1", body = "broken").first)
+        assertArrayEquals("a, large".toByteArray(), shown)
+    }
+
+    @Test fun `拡大の知らせが欠けていたり範囲の外だったりしたら断る`() {
+        request("POST", "/api/photo", body = "a")
+        for (bad in listOf("scale=2" to "scale=0.5", "scale=2" to "scale=99", "x=0.25" to "x=NaN", "y=0.75" to "y=2")) {
+            assertEquals(bad.second, 400, request("POST", "$VIEW&photo=1".replace(bad.first, bad.second), body = "").first)
+        }
+        assertEquals(400, request("POST", VIEW, body = "").first)
+        assertEquals(403, request("POST", "$VIEW&photo=1", key = "wrong", body = "").first)
+        assertEquals(Zoom.Whole, zoom)
+    }
+
     @Test fun `動画は、送ったスマホ自身から受け取る`() {
         val (code, body) = request("POST", "$VIDEO&host=8.8.8.8", body = "", name = "Miki")
         assertEquals(200, code)
@@ -147,7 +204,7 @@ class PhotoServerTest {
         request("POST", "/api/photo", body = "a")
         assertEquals(415, request("POST", VIDEO.replace("1920", "3840"), client = BOB, body = "").first)
         assertArrayEquals("a".toByteArray(), shown)
-        assertEquals("""{"mine":true,"people":2}""", request("GET", "/api/status").second)
+        assertEquals("""{"mine":true,"people":2,"photo":1}""", request("GET", "/api/status").second)
     }
 
     @Test fun `動画の知らせが欠けていたり壊れていたりしたら断る`() {
@@ -205,6 +262,7 @@ class PhotoServerTest {
         const val TOKEN = "testtoken"
         const val VIDEO =
             "/api/video?port=5000&path=abcdefgh12345678&mime=video/avc&width=1920&height=1080&rate=30&profile=8"
+        const val VIEW = "/api/photo/view?scale=2&x=0.25&y=0.75"
         const val ALICE = "alice000"
         const val BOB = "bob00000"
     }
