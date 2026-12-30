@@ -13,6 +13,14 @@
       "automerge": true,
       "automergeStrategy": "merge-commit",
       "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Maven Central が Mend の Renovate を 429 で制限していて、1 件でも検索に失敗すると、まとめた更新が全部止まる。そのため Google が公開しているミラーで調べる。ここに書いた場所だけが使われるので、settings.gradle.kts にリポジトリを足したらここにも足す。Mend が 2027-01-19 に予定している対策が入ったら消してよい",
+      "matchDatasources": ["maven"],
+      "registryUrls": [
+        "https://dl.google.com/android/maven2/",
+        "https://maven-central.storage-download.googleapis.com/maven2/"
+      ]
     }
   ]
 }
