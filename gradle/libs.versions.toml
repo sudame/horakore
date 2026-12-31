@@ -13,11 +13,11 @@ junit = "4.13.2"
 # ここから下は、間接の依存を脆弱性の直った版まで上げるためのもの。直接は使わない
 guavaAndroid = "33.7.2-android"
 guavaJre = "33.7.2-jre"
-bouncycastle = "1.85"
-commonsLang3 = "3.18.0"
+bouncycastle = "1.87"
+commonsLang3 = "3.22.0"
 httpclient = "4.5.14"
 jdom2 = "2.0.6.1"
-jose4j = "0.9.6"
+jose4j = "0.9.7"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
